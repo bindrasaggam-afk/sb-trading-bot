@@ -246,7 +246,7 @@ object LiveTokenClassifier {
     ): String = when {
         instrument.token.isNullOrBlank() -> "no Kotak token"
         instrument.segment.equals("INDEX", true) -> "index feed waiting for tick"
-        subscribedKeys.contains(keyOf(instrument)) -> "subscribed, waiting for tick"
+        subscribedKeys.contains(keyOf(instrument)) -> "app active key; Broker subscription unconfirmed"
         else -> "no live tick received"
     }
 
