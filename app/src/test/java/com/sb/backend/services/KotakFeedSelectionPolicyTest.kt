@@ -66,6 +66,15 @@ class KotakFeedSelectionPolicyTest {
     }
 
     @Test
+    fun capsScripSubscriptionsAtBrokerTotalMinusReservedIndices() {
+        val rows = (1..10_000).map { index -> instrument("S$index", index.toString()) }
+        val result = KotakFeedSelectionPolicy.select(rows, rows)
+        assertEquals(KotakFeedSelectionPolicy.MAX_SCRIP_SUBSCRIPTIONS, result.selected.size)
+        assertEquals(10_000, result.eligibleNonIndex)
+        assertEquals(10_000 - KotakFeedSelectionPolicy.MAX_SCRIP_SUBSCRIPTIONS, result.excludedBySubscriptionLimit)
+    }
+
+    @Test
     fun indicesAreSelectedOnlyWhenActive() {
         val result = KotakFeedSelectionPolicy.select(
             listOf(instrument("IDX", "100", segment = "INDEX", active = false))
