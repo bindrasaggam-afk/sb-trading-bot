@@ -23,11 +23,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Use preinstalled Android SDK
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "/usr/local/lib/android/sdk/platform-tools" >> "$GITHUB_PATH"
+          echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
 
       - name: Install SDK packages
-        run: sdkmanager "platforms;android-29" "build-tools;29.0.3"
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platforms;android-29" "build-tools;29.0.3"
 
       - name: Set up JDK 11 for Gradle build
         uses: actions/setup-java@v4
