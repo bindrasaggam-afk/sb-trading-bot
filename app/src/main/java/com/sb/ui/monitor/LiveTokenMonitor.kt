@@ -383,13 +383,15 @@ class LiveTokenMonitor(
         noLivePriceCountView?.text = counts.noLivePrice.toString()
 
         val error = loadError
+        val tokenAudit = LiveTokenClassifier.auditTokens(instruments)
         statusView?.text = if (error != null) {
             error
         } else {
             "Master rows loaded: ${counts.total}  •  token coverage: ${counts.token}/${counts.total} " +
                 "(${if (counts.total > 0) counts.token * 100 / counts.total else 0}%)  •  " +
                 "token-only: ${counts.tokenOnly}  •  missing token: ${counts.noToken}  •  " +
-                "subscribed: ${subscribedKeys().size}  •  tick keys: ${tickKeys.size}  •  updating"
+                "app active keys: ${subscribedKeys().size} (not Broker ACK)  •  tick keys: ${tickKeys.size}  •  " +
+                "token invalid: ${tokenAudit.invalid}  •  duplicate token records: ${tokenAudit.duplicate}"
         }
     }
 
