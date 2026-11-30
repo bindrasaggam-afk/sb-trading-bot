@@ -415,6 +415,11 @@ class LiveTokenMonitor(
                 "WS tracked: ${subscriptionMetrics?.trackedScripSubscriptions ?: 0}  •  " +
                 "send-ok tokens: ${subscriptionMetrics?.successfulTokenSends ?: 0}  •  " +
                 "ACK messages: ${subscriptionMetrics?.acknowledgementMessages ?: 0} (not per-token)  •  " +
+                "feed eligible/inactive/index/missing/malformed/unsupported/duplicate: " +
+                "${tickMetrics?.eligibleInstruments ?: 0}/${tickMetrics?.excludedInactive ?: 0}/" +
+                "${tickMetrics?.excludedIndices ?: 0}/${tickMetrics?.excludedMissingToken ?: 0}/" +
+                "${tickMetrics?.excludedMalformedToken ?: 0}/${tickMetrics?.excludedUnsupportedSegment ?: 0}/" +
+                "${tickMetrics?.excludedDuplicateToken ?: 0}  •  " +
                 "frames/parse-error/empty/invalid-LTP: " +
                 "${tickMetrics?.framesReceived ?: 0}/${tickMetrics?.frameParseFailures ?: 0}/" +
                 "${tickMetrics?.emptyDecodedFrames ?: 0}/${tickMetrics?.invalidLtp ?: 0}  •  " +
