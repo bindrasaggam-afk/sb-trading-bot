@@ -47,6 +47,7 @@ internal object KotakFeedSelectionPolicy {
         val activeKeyEligible = activeAudit.eligible.filter { instrument ->
             KotakFeedInstrumentValidator.feedKey(instrument) in masterEligibleKeys
         }
+        val excludedByMasterCollision = (activeAudit.eligible.size - activeKeyEligible.size).coerceAtLeast(0)
         val selectedActiveKeys = activeKeyEligible.mapNotNull {
             KotakFeedInstrumentValidator.feedKey(it)
         }.toSet()
@@ -72,8 +73,8 @@ internal object KotakFeedSelectionPolicy {
             selectedIndices = indices.size,
             rejectedOrExcluded = activeAudit.inactive + activeAudit.missingToken +
                 activeAudit.malformedToken + activeAudit.unsupportedSegment +
-                activeAudit.duplicateTokenRecords + excludedBySubscriptionLimit +
-                (activeKeyInstruments.size - uniqueSymbols.size),
+                activeAudit.duplicateTokenRecords + excludedByMasterCollision +
+                excludedBySubscriptionLimit + (activeKeyInstruments.size - uniqueSymbols.size),
             masterDuplicateTokenRecords = masterAudit.duplicateTokenRecords,
             excludedBySubscriptionLimit = excludedBySubscriptionLimit
         )
