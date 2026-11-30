@@ -529,6 +529,9 @@ class SettingsScreen(private val context: Context) {
                                             )
 
                                             android.os.Handler(context.mainLooper).post {
+                                                statusText.text =
+                                                    "MPIN validated. Session saved; syncing scrip master..."
+                                                statusText.setTextColor(Color.GREEN)
                                                 KotakSessionCoordinator.initialize(
                                                     context
                                                 )
@@ -539,7 +542,7 @@ class SettingsScreen(private val context: Context) {
                                         } catch (e: Exception) {
                                             android.os.Handler(context.mainLooper).post {
                                                 statusText.text =
-                                                    "MPIN validation failed: ${e.message}"
+                                                    "MPIN validation failed. Check credentials and API response; no session saved."
                                                 statusText.setTextColor(Color.RED)
                                             }
                                         }
@@ -553,7 +556,7 @@ class SettingsScreen(private val context: Context) {
                         }
                     } catch (e: Exception) {
                         android.os.Handler(context.mainLooper).post {
-                            statusText.text = "TOTP login failed: ${e.message}"
+                            statusText.text = "TOTP login failed. Check token, mobile, UCC, TOTP and network."
                             statusText.setTextColor(Color.RED)
                         }
                     }
