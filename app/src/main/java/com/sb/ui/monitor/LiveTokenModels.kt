@@ -2,6 +2,7 @@ package com.sb.ui.monitor
 
 import com.sb.backend.market.model.InstrumentKey
 import com.sb.backend.models.Instrument
+import com.sb.backend.services.KotakFeedInstrumentValidator
 
 enum class LiveTokenCategory(val label: String) {
     TOKEN_WITH_TICK("Token with Live Tick"),
@@ -93,10 +94,15 @@ object LiveTokenClassifier {
                 val instrument = instruments[index]
                 val token = normalizedTokens[index].toLongOrNull()
                     ?.takeIf { it > 0L } ?: return@mapNotNull null
-                val segmentScope = instrument.exchangeSegment.trim().takeIf { it.isNotEmpty() }
-                    ?: listOf(instrument.exchange, instrument.segment, instrument.instrumentType)
-                        .joinToString("|")
-                "${segmentScope.trim().uppercase()}|$token"
+                val resolvedFeedKey = KotakFeedInstrumentValidator.feedKey(instrument)
+                val duplicateScope = resolvedFeedKey
+                    ?: listOf(
+                        instrument.exchange,
+                        instrument.exchangeSegment,
+                        instrument.segment,
+                        instrument.instrumentType
+                    ).joinToString("|").trim().uppercase() + "|$token"
+                duplicateScope
             }
             .groupingBy { it }
             .eachCount()
@@ -116,10 +122,13 @@ object LiveTokenClassifier {
                 raw.toLongOrNull() == null -> invalidFormat++
                 raw.toLongOrNull()!! <= 0L -> nonPositive++
                 else -> {
-                    val scope = instrument.exchangeSegment.trim().takeIf { it.isNotEmpty() }
-                        ?: listOf(instrument.exchange, instrument.segment, instrument.instrumentType)
-                            .joinToString("|")
-                    val key = "${scope.trim().uppercase()}|${raw.toLong()}"
+                    val key = KotakFeedInstrumentValidator.feedKey(instrument)
+                        ?: listOf(
+                            instrument.exchange,
+                            instrument.exchangeSegment,
+                            instrument.segment,
+                            instrument.instrumentType
+                        ).joinToString("|").trim().uppercase() + "|${raw.toLong()}"
                     if (key in duplicateKeys) duplicate++ else valid++
                 }
             }
