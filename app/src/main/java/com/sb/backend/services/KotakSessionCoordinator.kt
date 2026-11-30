@@ -329,15 +329,17 @@ object KotakSessionCoordinator {
         return try {
             val repository = BackendManager.instruments()
             val activeKeys = MarketDataManager.activeKeys()
+            val masterRows = repository.getActive(50_000)
             val activeKeyRows = activeKeys.mapNotNull { key ->
                 repository.findBySymbol(key.symbol, key.exchange)
             }
             val missingMasterRows = activeKeys.size - activeKeyRows.size
-            val selection = KotakFeedSelectionPolicy.select(activeKeyRows)
+            val selection = KotakFeedSelectionPolicy.select(activeKeyRows, masterRows)
             feedSelectionSummary =
                 "Feed selection: Active Keys=${activeKeys.size}, master matched=${selection.activeKeyRows}, " +
                     "missing master rows=${missingMasterRows}, eligible non-index=${selection.eligibleNonIndex}, " +
-                    "indices=${selection.selectedIndices}, excluded/rejected=${selection.rejectedOrExcluded} " +
+                    "indices=${selection.selectedIndices}, master duplicate-token rows=${selection.masterDuplicateTokenRecords}, " +
+                    "excluded/rejected=${selection.rejectedOrExcluded} " +
                     "(policy selection; not Broker ACK)"
             selection.selected
         } catch (e: Exception) {
