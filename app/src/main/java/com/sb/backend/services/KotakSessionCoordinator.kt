@@ -279,6 +279,17 @@ object KotakSessionCoordinator {
                     return@execute
                 }
 
+                if (!instrument.segment.trim().equals("INDEX", ignoreCase = true)) {
+                    val activeMaster = BackendManager.instruments().getActive(50_000)
+                    if (!KotakFeedInstrumentValidator.isUniqueEligible(instrument, activeMaster)) {
+                        updateStatus(
+                            "Live subscribe rejected: token missing/invalid/unsupported/duplicate in active master " +
+                                "for $exchange:$symbol"
+                        )
+                        return@execute
+                    }
+                }
+
                 val service = synchronized(lock) {
                     liveFeedService
                 }
