@@ -321,11 +321,12 @@ class KotakNeoLiveFeedService(
             }
         }
 
+        val accepted = feedToken in ws.trackedSubscriptionSnapshot()
         onStatus(
-            if (evictedTokens.isEmpty()) {
-                "Priority chart subscription requested: ${instrument.symbol}"
-            } else {
-                "Priority chart subscription requested: ${instrument.symbol}; evicted ${evictedTokens.size} lower-priority token(s)"
+            when {
+                !accepted -> "Priority chart subscription rejected by feed budget: ${instrument.symbol}"
+                evictedTokens.isEmpty() -> "Priority chart subscription requested: ${instrument.symbol}"
+                else -> "Priority chart subscription requested: ${instrument.symbol}; evicted ${evictedTokens.size} lower-priority token(s)"
             }
         )
     }
