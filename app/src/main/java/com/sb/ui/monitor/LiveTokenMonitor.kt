@@ -435,7 +435,7 @@ class LiveTokenMonitor(
         val now = System.currentTimeMillis()
         tickKeys = MarketFeedRepository.observeTicks().value.filterValues { tick ->
             tick.receivedAt > 0L && (now - tick.receivedAt).coerceAtLeast(0L) <= LIVE_TICK_FRESHNESS_MS
-        }.keys.map { it.key() }.toSet()
+        }.keys.toSet()
     }
 
     private fun applySnapshot() {
