@@ -27,7 +27,6 @@ class KotakNeoWebSocketClient(
 
     companion object {
         private const val MAX_RECONNECT_DELAY = 30_000L
-        private const val MAX_SUBSCRIPTION_BATCH = KotakSubscriptionBatchPlanner.MAX_BATCH_SIZE
         private const val NORMAL_CLOSE_CODE = 1000
         private val RESERVED_CLOSE_CODES = setOf(1004, 1005, 1006, 1015)
 
@@ -597,8 +596,7 @@ class KotakNeoWebSocketClient(
 
         if (!authenticated.get()) return
 
-        indices.distinct()
-            .chunked(MAX_SUBSCRIPTION_BATCH)
+        KotakSubscriptionBatchPlanner.batches(indices)
             .forEach { batch ->
 
                 val payload = JSONObject().apply {
