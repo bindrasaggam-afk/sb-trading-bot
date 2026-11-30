@@ -54,6 +54,18 @@ class LiveTokenModelsAuditTest {
     }
 
     @Test
+    fun detectsCashTokenCollisionsAcrossEquityAndEtfLabels() {
+        val summary = LiveTokenClassifier.auditTokens(
+            listOf(
+                instrument("EQ", "500", segment = "EQ", type = "EQ"),
+                instrument("ETF", "500", segment = "ETF", type = "ETF")
+            )
+        )
+        assertEquals(2, summary.duplicate)
+        assertEquals(0, summary.valid)
+    }
+
+    @Test
     fun explicitFeedSegmentDefinesDuplicateScope() {
         val summary = LiveTokenClassifier.auditTokens(
             listOf(
