@@ -60,6 +60,9 @@ object KotakSessionCoordinator {
     private var lastStatus = "Connection: Not tested"
 
     @Volatile
+    private var feedSelectionSummary = "Feed selection: not calculated"
+
+    @Volatile
     private var statusListener: ((String) -> Unit)? = null
 
     fun initialize(context: Context) {
@@ -325,13 +328,24 @@ object KotakSessionCoordinator {
     private fun activeInstrumentsForFeed(): List<Instrument> {
         return try {
             val repository = BackendManager.instruments()
-            MarketDataManager.activeKeys().mapNotNull { key ->
+            val activeKeyRows = MarketDataManager.activeKeys().mapNotNull { key ->
                 repository.findBySymbol(key.symbol, key.exchange)
-            }.distinctBy { "${it.exchange}:${it.symbol}" }
-        } catch (_: Exception) {
+            }
+            val selection = KotakFeedSelectionPolicy.select(activeKeyRows)
+            feedSelectionSummary =
+                "Feed selection: Active Keys rows=${selection.activeKeyRows}, " +
+                    "eligible non-index=${selection.eligibleNonIndex}, " +
+                    "indices=${selection.selectedIndices}, " +
+                    "excluded/rejected=${selection.rejectedOrExcluded} " +
+                    "(selection policy; not broker ACK)"
+            selection.selected
+        } catch (e: Exception) {
+            feedSelectionSummary = "Feed selection failed: ${e.message ?: "unknown"}"
             emptyList()
         }
     }
+
+    fun feedSelectionStatus(): String = feedSelectionSummary
 
     fun loadHistoricalCandles(
         symbol: String,
