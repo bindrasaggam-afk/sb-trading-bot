@@ -13,6 +13,7 @@ import org.json.JSONObject
 import java.net.URI
 import java.util.Collections
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicBoolean
 
 class KotakNeoWebSocketClient(
@@ -68,6 +69,32 @@ class KotakNeoWebSocketClient(
 
     private val subscriptions =
         Collections.synchronizedSet(mutableSetOf<String>())
+
+    private val subscribeTokenAttempts = AtomicLong(0L)
+    private val successfulTokenSendCount = AtomicLong(0L)
+    private val subscribeBatchSendCount = AtomicLong(0L)
+    private val subscribeSendFailureCount = AtomicLong(0L)
+    private val subscriptionAckMessageCount = AtomicLong(0L)
+
+    data class SubscriptionMetrics(
+        val trackedScripSubscriptions: Int,
+        val trackedIndexSubscriptions: Int,
+        val tokenSendAttempts: Long,
+        val successfulTokenSends: Long,
+        val batchesSent: Long,
+        val sendFailures: Long,
+        val acknowledgementMessages: Long
+    )
+
+    fun subscriptionMetrics(): SubscriptionMetrics = SubscriptionMetrics(
+        trackedScripSubscriptions = subscriptions.size,
+        trackedIndexSubscriptions = indexSubscriptions.size,
+        tokenSendAttempts = subscribeTokenAttempts.get(),
+        successfulTokenSends = successfulTokenSendCount.get(),
+        batchesSent = subscribeBatchSendCount.get(),
+        sendFailures = subscribeSendFailureCount.get(),
+        acknowledgementMessages = subscriptionAckMessageCount.get()
+    )
 
     private val indexSubscriptions =
         Collections.synchronizedSet(mutableSetOf<String>())
@@ -380,8 +407,10 @@ class KotakNeoWebSocketClient(
                 }
 
                 1109 -> {
+                    subscriptionAckMessageCount.incrementAndGet()
                     status(
-                        "Kotak subscription acknowledgement received"
+                        "Kotak subscription acknowledgement message received " +
+                            "(message count; not per-token acceptance)"
                     )
                 }
 
@@ -465,6 +494,8 @@ class KotakNeoWebSocketClient(
         tokens.distinct()
             .chunked(MAX_SUBSCRIPTION_BATCH)
             .forEach { batch ->
+                subscribeTokenAttempts.addAndGet(batch.size.toLong())
+                subscribeBatchSendCount.incrementAndGet()
 
                 val payload = JSONObject().apply {
                     put("event", "subscribeDepth")
@@ -472,7 +503,10 @@ class KotakNeoWebSocketClient(
                     put("ack_symbol", true)
                 }
 
-                if (!activeSocket.send(payload.toString())) {
+                if (activeSocket.send(payload.toString())) {
+                    successfulTokenSendCount.addAndGet(batch.size.toLong())
+                } else {
+                    subscribeSendFailureCount.incrementAndGet()
                     status(
                         "ERROR | Scrip subscription send failed"
                     )
