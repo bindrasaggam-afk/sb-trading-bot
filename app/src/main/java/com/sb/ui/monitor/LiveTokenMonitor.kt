@@ -458,7 +458,7 @@ class LiveTokenMonitor(
                 "WS tracked scrip/index ${subscriptionMetrics?.trackedScripSubscriptions ?: 0}/${subscriptionMetrics?.trackedIndexSubscriptions ?: 0} | " +
                 "send-ok ${subscriptionMetrics?.successfulTokenSends ?: 0} | ACK msgs ${subscriptionMetrics?.acknowledgementMessages ?: 0} | " +
                 "ACK keys accepted/rejected/pending ${subscriptionMetrics?.acknowledgedTokens ?: 0}/${subscriptionMetrics?.rejectedAcknowledgedTokens ?: 0}/${subscriptionMetrics?.pendingAcknowledgementTokens ?: 0} | " +
-                "cap rejects ${subscriptionMetrics?.limitRejectedTokens ?: 0}\n" +
+                "cap rejects ${subscriptionMetrics?.limitRejectedTokens ?: 0} | ACK-error msgs ${subscriptionMetrics?.rejectedAcknowledgementMessages ?: 0} | chart evictions ${subscriptionMetrics?.priorityEvictions ?: 0}\n" +
                 "FEED eligible/excluded inactive/index/missing/malformed/unsupported/duplicate ${tickMetrics?.eligibleInstruments ?: 0}/" +
                 "${tickMetrics?.excludedInactive ?: 0}/${tickMetrics?.excludedIndices ?: 0}/${tickMetrics?.excludedMissingToken ?: 0}/" +
                 "${tickMetrics?.excludedMalformedToken ?: 0}/${tickMetrics?.excludedUnsupportedSegment ?: 0}/${tickMetrics?.excludedDuplicateToken ?: 0}\n" +
