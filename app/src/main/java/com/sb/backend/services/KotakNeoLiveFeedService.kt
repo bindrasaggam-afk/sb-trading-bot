@@ -51,7 +51,14 @@ class KotakNeoLiveFeedService(
         val framesReceived: Long = 0L,
         val emptyDecodedFrames: Long = 0L,
         val frameParseFailures: Long = 0L,
-        val invalidLtp: Long = 0L
+        val invalidLtp: Long = 0L,
+        val eligibleInstruments: Int = 0,
+        val excludedInactive: Int = 0,
+        val excludedIndices: Int = 0,
+        val excludedMissingToken: Int = 0,
+        val excludedMalformedToken: Int = 0,
+        val excludedUnsupportedSegment: Int = 0,
+        val excludedDuplicateToken: Int = 0
     )
 
     private data class TickPersistenceEvent(
@@ -967,7 +974,14 @@ class KotakNeoLiveFeedService(
         framesReceived = receivedFrameCount.get(),
         emptyDecodedFrames = emptyDecodedFrameCount.get(),
         frameParseFailures = frameParseFailureCount.get(),
-        invalidLtp = invalidLtpCount.get()
+        invalidLtp = invalidLtpCount.get(),
+        eligibleInstruments = instrumentMap.size,
+        excludedInactive = feedEligibilityAudit.inactive,
+        excludedIndices = feedEligibilityAudit.indices,
+        excludedMissingToken = feedEligibilityAudit.missingToken,
+        excludedMalformedToken = feedEligibilityAudit.malformedToken,
+        excludedUnsupportedSegment = feedEligibilityAudit.unsupportedSegment,
+        excludedDuplicateToken = feedEligibilityAudit.duplicateTokenRecords
     )
 
     fun tickPersistenceMetrics(): TickPersistenceMetrics {
