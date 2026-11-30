@@ -380,6 +380,7 @@ class LiveTokenMonitor(
         metricsPollJob?.cancel()
         metricsPollJob = scope.launch {
             while (isActive) {
+                refreshTickFreshness()
                 updateMainCounts()
                 renderCategoryDialog()
                 renderTickHealthDialog()
