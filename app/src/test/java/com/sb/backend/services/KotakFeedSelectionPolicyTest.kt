@@ -94,6 +94,15 @@ class KotakFeedSelectionPolicyTest {
     }
 
     @Test
+    fun capsIndexTokensAtReservedFourSlots() {
+        val indices = (1..6).map { instrument("IDX$it", it.toString(), segment = "INDEX") }
+        val result = KotakFeedSelectionPolicy.select(indices, indices)
+        assertEquals(KotakFeedSelectionPolicy.MAX_INDEX_SUBSCRIPTIONS, result.selectedIndices)
+        assertEquals(4, result.selected.size)
+        assertEquals(2, result.excludedBySubscriptionLimit)
+    }
+
+    @Test
     fun indicesAreSelectedOnlyWhenActive() {
         val result = KotakFeedSelectionPolicy.select(
             listOf(instrument("IDX", "100", segment = "INDEX", active = false))
