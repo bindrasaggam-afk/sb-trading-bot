@@ -75,6 +75,25 @@ class KotakFeedSelectionPolicyTest {
     }
 
     @Test
+    fun fillsSubscriptionBudgetFromActiveMasterWhenOnlyFewUiKeysExist() {
+        val activeKeys = listOf(
+            instrument("VISIBLE", "10"),
+            instrument("CHART", "11")
+        )
+        val master = (1..3_500).map { index ->
+            instrument("M$index", (100_000 + index).toString())
+        } + activeKeys
+
+        val result = KotakFeedSelectionPolicy.select(activeKeys, master)
+
+        assertEquals(3_502, result.eligibleNonIndex)
+        assertEquals(KotakFeedSelectionPolicy.MAX_SCRIP_SUBSCRIPTIONS, result.selected.size)
+        assertEquals("VISIBLE", result.selected.first().symbol)
+        assertEquals("CHART", result.selected[1].symbol)
+        assertEquals(3_502 - KotakFeedSelectionPolicy.MAX_SCRIP_SUBSCRIPTIONS, result.excludedBySubscriptionLimit)
+    }
+
+    @Test
     fun indicesAreSelectedOnlyWhenActive() {
         val result = KotakFeedSelectionPolicy.select(
             listOf(instrument("IDX", "100", segment = "INDEX", active = false))
