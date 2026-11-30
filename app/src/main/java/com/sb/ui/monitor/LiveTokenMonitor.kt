@@ -450,31 +450,23 @@ class LiveTokenMonitor(
         statusView?.text = if (error != null) {
             error
         } else {
-            "Master rows loaded: ${counts.total}  •  token coverage: ${counts.token}/${counts.total} " +
-                "(${if (counts.total > 0) counts.token * 100 / counts.total else 0}%)  •  " +
-                "token-only: ${counts.tokenOnly}  •  missing token: ${counts.noToken}  •  " +
-                "${selectionStatus}  •  app active keys: ${subscribedKeys().size} (not Broker ACK)  •  tick keys: ${tickKeys.size}  •  " +
-                "token invalid: ${tokenAudit.invalid}  •  duplicate token records: ${tokenAudit.duplicate}  •  " +
-                "WS tracked: ${subscriptionMetrics?.trackedScripSubscriptions ?: 0}  •  " +
-                "send-ok tokens: ${subscriptionMetrics?.successfulTokenSends ?: 0}  •  " +
-                "ACK messages: ${subscriptionMetrics?.acknowledgementMessages ?: 0} (not per-token)  •  " +
-                "feed eligible/inactive/index/missing/malformed/unsupported/duplicate: " +
-                "${tickMetrics?.eligibleInstruments ?: 0}/${tickMetrics?.excludedInactive ?: 0}/" +
-                "${tickMetrics?.excludedIndices ?: 0}/${tickMetrics?.excludedMissingToken ?: 0}/" +
-                "${tickMetrics?.excludedMalformedToken ?: 0}/${tickMetrics?.excludedUnsupportedSegment ?: 0}/" +
-                "${tickMetrics?.excludedDuplicateToken ?: 0}  •  " +
-                "instruments with ticks/latest age: ${tickMetrics?.instrumentsWithTicks ?: 0}/" +
-                "${if ((tickMetrics?.latestInstrumentTickAt ?: 0L) > 0L) ((System.currentTimeMillis() - (tickMetrics?.latestInstrumentTickAt ?: 0L)).coerceAtLeast(0L) / 1000L).toString() + "s" else "none"}  •  " +
-                "frames/parse-error/empty/invalid-LTP: " +
-                "${tickMetrics?.framesReceived ?: 0}/${tickMetrics?.frameParseFailures ?: 0}/" +
-                "${tickMetrics?.emptyDecodedFrames ?: 0}/${tickMetrics?.invalidLtp ?: 0}  •  " +
-                "parsed/mapped/accepted/rejected/unmapped: " +
-                "${tickMetrics?.parsed ?: 0}/${tickMetrics?.mapped ?: 0}/${tickMetrics?.accepted ?: 0}/" +
-                "${tickMetrics?.rejected ?: 0}/${tickMetrics?.unmapped ?: 0}  •  " +
-                "persisted/drop/fail: ${persistence?.processed ?: 0}/${persistence?.dropped ?: 0}/" +
-                "${persistence?.failed ?: 0}  •  candle accepted/duplicate/invalid: " +
-                "${candleDiagnostics.accepted}/${candleDiagnostics.duplicatesRejected}/" +
-                "${candleDiagnostics.invalidRejected}"
+            "MASTER ${counts.total} | token ${counts.token} (${if (counts.total > 0) counts.token * 100 / counts.total else 0}%) | " +
+                "missing ${counts.noToken} | invalid ${tokenAudit.invalid} | duplicates ${tokenAudit.duplicate}\\n" +
+                "${selectionStatus}\\n" +
+                "APP active keys ${subscribedKeys().size} (not Broker ACK) | tick keys ${tickKeys.size}\\n" +
+                "WS tracked scrip/index ${subscriptionMetrics?.trackedScripSubscriptions ?: 0}/${subscriptionMetrics?.trackedIndexSubscriptions ?: 0} | " +
+                "send-ok ${subscriptionMetrics?.successfulTokenSends ?: 0} | ACK msgs ${subscriptionMetrics?.acknowledgementMessages ?: 0} | " +
+                "ACK keys accepted/rejected/pending ${subscriptionMetrics?.acknowledgedTokens ?: 0}/${subscriptionMetrics?.rejectedAcknowledgedTokens ?: 0}/${subscriptionMetrics?.pendingAcknowledgementTokens ?: 0} | " +
+                "cap rejects ${subscriptionMetrics?.limitRejectedTokens ?: 0}\\n" +
+                "FEED eligible/excluded inactive/index/missing/malformed/unsupported/duplicate ${tickMetrics?.eligibleInstruments ?: 0}/" +
+                "${tickMetrics?.excludedInactive ?: 0}/${tickMetrics?.excludedIndices ?: 0}/${tickMetrics?.excludedMissingToken ?: 0}/" +
+                "${tickMetrics?.excludedMalformedToken ?: 0}/${tickMetrics?.excludedUnsupportedSegment ?: 0}/${tickMetrics?.excludedDuplicateToken ?: 0}\\n" +
+                "TICKS instruments ${tickMetrics?.instrumentsWithTicks ?: 0} | latest age " +
+                "${if ((tickMetrics?.latestInstrumentTickAt ?: 0L) > 0L) ((System.currentTimeMillis() - (tickMetrics?.latestInstrumentTickAt ?: 0L)).coerceAtLeast(0L) / 1000L).toString() + "s" else "none"} | " +
+                "frames/parse-error/empty/invalid-LTP ${tickMetrics?.framesReceived ?: 0}/${tickMetrics?.frameParseFailures ?: 0}/${tickMetrics?.emptyDecodedFrames ?: 0}/${tickMetrics?.invalidLtp ?: 0}\\n" +
+                "parsed/mapped/accepted/rejected/unmapped ${tickMetrics?.parsed ?: 0}/${tickMetrics?.mapped ?: 0}/${tickMetrics?.accepted ?: 0}/${tickMetrics?.rejected ?: 0}/${tickMetrics?.unmapped ?: 0}\\n" +
+                "PERSIST processed/dropped/failed/queue ${persistence?.processed ?: 0}/${persistence?.dropped ?: 0}/${persistence?.failed ?: 0}/${persistence?.queueSize ?: 0} | " +
+                "CANDLE accepted/duplicate/invalid ${candleDiagnostics.accepted}/${candleDiagnostics.duplicatesRejected}/${candleDiagnostics.invalidRejected}"
         }
     }
 
