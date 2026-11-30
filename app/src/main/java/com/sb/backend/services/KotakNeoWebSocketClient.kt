@@ -70,7 +70,7 @@ class KotakNeoWebSocketClient(
     }
 
     private val subscriptions =
-        Collections.synchronizedSet(mutableSetOf<String>())
+        Collections.synchronizedSet(linkedSetOf<String>())
 
     private val subscribeTokenAttempts = AtomicLong(0L)
     private val successfulTokenSendCount = AtomicLong(0L)
@@ -79,6 +79,7 @@ class KotakNeoWebSocketClient(
     private val subscriptionAckMessageCount = AtomicLong(0L)
     private val subscriptionLimitRejectedCount = AtomicLong(0L)
     private val rejectedAckMessageCount = AtomicLong(0L)
+    private val priorityEvictionCount = AtomicLong(0L)
     private val acknowledgedSubscriptions = Collections.synchronizedSet(mutableSetOf<String>())
     private val rejectedAcknowledgedSubscriptions = Collections.synchronizedSet(mutableSetOf<String>())
 
@@ -94,7 +95,8 @@ class KotakNeoWebSocketClient(
         val rejectedAcknowledgedTokens: Int,
         val pendingAcknowledgementTokens: Int,
         val limitRejectedTokens: Long,
-        val rejectedAcknowledgementMessages: Long
+        val rejectedAcknowledgementMessages: Long,
+        val priorityEvictions: Long
     )
 
     fun subscriptionMetrics(): SubscriptionMetrics {
@@ -116,7 +118,8 @@ class KotakNeoWebSocketClient(
             rejectedAcknowledgedTokens = rejectedCount,
             pendingAcknowledgementTokens = (tracked.size - acceptedCount - rejectedCount).coerceAtLeast(0),
             limitRejectedTokens = subscriptionLimitRejectedCount.get(),
-            rejectedAcknowledgementMessages = rejectedAckMessageCount.get()
+            rejectedAcknowledgementMessages = rejectedAckMessageCount.get(),
+            priorityEvictions = priorityEvictionCount.get()
         )
     }
 
@@ -507,6 +510,32 @@ class KotakNeoWebSocketClient(
     // EQUITY / F&O / MCX SUBSCRIPTION
     // Format: nse_cm|2885
     // -------------------------------------------------
+
+    fun trackedSubscriptionSnapshot(): Set<String> =
+        synchronized(subscriptions) { subscriptions.toSet() } +
+            synchronized(indexSubscriptions) { indexSubscriptions.toSet() }
+
+    @Synchronized
+    fun subscribePriority(tokens: List<String>): List<String> {
+        if (shutdown.get()) return emptyList()
+        val requested = tokens.filter { it.isNotBlank() }.map { it.trim() }.distinct()
+        val current = synchronized(subscriptions) { subscriptions.toList() }
+        val currentIndices = synchronized(indexSubscriptions) { indexSubscriptions.size }
+        val limit = MAX_TOTAL_SUBSCRIPTIONS - maxOf(RESERVED_INDEX_SUBSCRIPTIONS, currentIndices)
+        val plan = KotakSubscriptionBatchPlanner.prioritySelection(current, requested, limit)
+        if (plan.evicted.isNotEmpty()) {
+            priorityEvictionCount.addAndGet(plan.evicted.size.toLong())
+            unsubscribe(plan.evicted)
+            status("Priority feed request evicted ${plan.evicted.size} lower-priority scrip subscription(s)")
+        }
+        val added = plan.selected.filterNot { it in current }
+        if (added.isNotEmpty()) subscribe(added)
+        if (plan.rejected.isNotEmpty()) {
+            subscriptionLimitRejectedCount.addAndGet(plan.rejected.size.toLong())
+            status("WARNING | Priority subscription still over limit; rejected ${plan.rejected.size} token(s)")
+        }
+        return plan.evicted
+    }
 
     @Synchronized
     fun subscribe(tokens: List<String>) {
