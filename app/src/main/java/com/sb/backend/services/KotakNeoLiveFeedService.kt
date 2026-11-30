@@ -131,13 +131,16 @@ class KotakNeoLiveFeedService(
         return FeedKey(parts[0], token)
     }
 
-    private val feedEligibilityAudit =
+    @Volatile
+    private var feedEligibilityAudit =
         KotakFeedInstrumentValidator.audit(instruments)
 
-    private val instrumentMap: Map<FeedKey, Instrument> =
-        feedEligibilityAudit.eligible.mapNotNull { instrument ->
-            instrumentKey(instrument)?.let { it to instrument }
-        }.toMap()
+    private val instrumentMap =
+        java.util.concurrent.ConcurrentHashMap<FeedKey, Instrument>().apply {
+            feedEligibilityAudit.eligible.mapNotNull { instrument ->
+                instrumentKey(instrument)?.let { it to instrument }
+            }.forEach { (key, instrument) -> put(key, instrument) }
+        }
 
     /**
      * Instruments subscribed after the initial 3000-row snapshot.
@@ -275,6 +278,63 @@ class KotakNeoLiveFeedService(
 
         onStatus(
             "Index unsubscribe requested: ${indexTokens.size} indices"
+        )
+    }
+
+    /**
+     * Replaces the rotating Master-fill batch while preserving on-demand chart
+     * requests. Unsubscribe old scrip tokens before adding new ones so the
+     * 3000-token broker budget is never exceeded during rotation.
+     */
+    @Synchronized
+    fun rotateSubscriptions(newInstruments: List<Instrument>) {
+        val ws = client
+        if (ws == null || !ws.isAuthenticated()) return
+
+        val nextAudit = KotakFeedInstrumentValidator.audit(newInstruments)
+        val nextMasterMap = nextAudit.eligible.mapNotNull { instrument ->
+            instrumentKey(instrument)?.let { it to instrument }
+        }.toMap()
+
+        val chartRequests = requestedInstruments.entries
+            .map { it.key to it.value }
+            .filter { (key, _) -> key !in nextMasterMap.keys }
+            .toMap()
+
+        val availableScripSlots = (KotakSubscriptionBatchPlanner.MAX_SCRIP_SUBSCRIPTIONS -
+            chartRequests.size).coerceAtLeast(0)
+        val selectedMasterMap = nextMasterMap.entries
+            .take(availableScripSlots)
+            .associate { it.key to it.value }
+        val finalMap = selectedMasterMap + chartRequests
+
+        val currentlyTrackedTokens = ws.trackedSubscriptionSnapshot()
+        val currentScripTokens = (instrumentMap.keys + requestedInstruments.keys + activeInstruments.keys)
+            .map { "${it.feedSegment}|${it.token}" }
+            .filter { it in currentlyTrackedTokens }
+            .toSet()
+        val desiredTokens = finalMap.keys.map { "${it.feedSegment}|${it.token}" }.toSet()
+        val toUnsubscribe = currentScripTokens - desiredTokens
+        val toSubscribe = desiredTokens - currentlyTrackedTokens
+
+        if (toUnsubscribe.isNotEmpty()) {
+            ws.unsubscribe(toUnsubscribe.toList())
+        }
+
+        instrumentMap.clear()
+        instrumentMap.putAll(finalMap)
+        activeInstruments.clear()
+        activeInstruments.putAll(finalMap)
+        feedEligibilityAudit = KotakFeedInstrumentValidator.audit(finalMap.values.toList())
+
+        if (toSubscribe.isNotEmpty()) {
+            ws.subscribe(toSubscribe.toList())
+        }
+
+        onStatus(
+            "Feed rotation applied: selected ${finalMap.size} scrips; " +
+                "unsubscribed ${toUnsubscribe.size}; new requests ${toSubscribe.size}; " +
+                "preserved chart requests ${chartRequests.size}"
         )
     }
 
