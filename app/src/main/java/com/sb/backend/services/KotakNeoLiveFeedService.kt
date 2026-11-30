@@ -30,6 +30,11 @@ class KotakNeoLiveFeedService(
 
     private val parser = KotakNeoBinaryParser()
 
+    private val receivedFrameCount = AtomicLong(0L)
+    private val emptyDecodedFrameCount = AtomicLong(0L)
+    private val frameParseFailureCount = AtomicLong(0L)
+    private val invalidLtpCount = AtomicLong(0L)
+
     // Counts parsed market ticks; accepted/rejected are pipeline outcomes.
     private val parsedTickCount = AtomicLong(0L)
     private val mappedTickCount = AtomicLong(0L)
@@ -42,7 +47,11 @@ class KotakNeoLiveFeedService(
         val mapped: Long,
         val accepted: Long,
         val rejected: Long,
-        val unmapped: Long
+        val unmapped: Long,
+        val framesReceived: Long = 0L,
+        val emptyDecodedFrames: Long = 0L,
+        val frameParseFailures: Long = 0L,
+        val invalidLtp: Long = 0L
     )
 
     private data class TickPersistenceEvent(
@@ -547,12 +556,15 @@ class KotakNeoLiveFeedService(
     }
 
     private fun processFrame(frame: ByteArray) {
+        receivedFrameCount.incrementAndGet()
         val ticks = try {
             parser.parseFrame(frame)
         } catch (e: Exception) {
+            frameParseFailureCount.incrementAndGet()
             onStatus("Kotak binary parse error: ${e.message}")
             return
         }
+        if (ticks.isEmpty()) emptyDecodedFrameCount.incrementAndGet()
 
         ticks.forEach { tick ->
             if (tick.messageCode != 105) parsedTickCount.incrementAndGet()
@@ -615,6 +627,7 @@ class KotakNeoLiveFeedService(
             mappedTickCount.incrementAndGet()
 
             if (tick.ltp <= 0.0 || !tick.ltp.isFinite()) {
+                invalidLtpCount.incrementAndGet()
                 rejectedTickCount.incrementAndGet()
                 enqueueTickPersistence(
                     tick = null,
@@ -962,7 +975,11 @@ class KotakNeoLiveFeedService(
         mapped = mappedTickCount.get(),
         accepted = acceptedTickCount.get(),
         rejected = rejectedTickCount.get(),
-        unmapped = unmappedTickCount.get()
+        unmapped = unmappedTickCount.get(),
+        framesReceived = receivedFrameCount.get(),
+        emptyDecodedFrames = emptyDecodedFrameCount.get(),
+        frameParseFailures = frameParseFailureCount.get(),
+        invalidLtp = invalidLtpCount.get()
     )
 
     fun tickPersistenceMetrics(): TickPersistenceMetrics {
