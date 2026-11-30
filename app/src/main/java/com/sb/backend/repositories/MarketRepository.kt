@@ -924,17 +924,17 @@ class MarketRepository(
                 return@withOperation 0
             }
 
-            // Reject the whole batch before opening a transaction. Silently
-            // skipping malformed rows would leave a plausible-looking but
-            // incomplete candle series in the database.
+            // Reject the whole batch before opening a transaction.
             val timestamps = HashSet<Long>(candles.size)
-            if (candles.any { !isValidCandle(it) || !timestamps.add(it.timestamp) }) {
-                Log.e(
-                    "MarketRepository",
-                    "Candle batch rejected: invalid candle or duplicate timestamp for " +
-                        "$normalizedExchange:$normalizedSymbol/$normalizedTimeframe"
-                )
-                return@withOperation 0
+            candles.forEach { candle ->
+                if (!isValidCandle(candle)) {
+                    Log.e("MarketRepository", "Invalid candle: $candle for $normalizedExchange:$normalizedSymbol/$normalizedTimeframe")
+                    return@withOperation 0
+                }
+                if (!timestamps.add(candle.timestamp)) {
+                    Log.e("MarketRepository", "Duplicate timestamp ${candle.timestamp} in batch for $normalizedExchange:$normalizedSymbol/$normalizedTimeframe")
+                    return@withOperation 0
+                }
             }
 
             val db = databaseHelper.writableDatabase
@@ -1448,31 +1448,55 @@ class MarketRepository(
     }
 
     private fun isValidCandle(candle: Candle): Boolean {
-        if (candle.timestamp <= 0L) return false
+        if (candle.timestamp <= 0L) {
+            Log.e("MarketRepository", "Invalid candle: timestamp <= 0 (${candle.timestamp})")
+            return false
+        }
 
         if (!candle.open.isFinite() ||
             !candle.high.isFinite() ||
             !candle.low.isFinite() ||
             !candle.close.isFinite()
-        ) return false
+        ) {
+            Log.e("MarketRepository", "Invalid candle: non-finite OHLC ($candle)")
+            return false
+        }
 
         if (candle.open <= 0.0 ||
             candle.high <= 0.0 ||
             candle.low <= 0.0 ||
             candle.close <= 0.0
-        ) return false
+        ) {
+            Log.e("MarketRepository", "Invalid candle: non-positive OHLC ($candle)")
+            return false
+        }
 
-        if (candle.volume < 0L) return false
+        if (candle.volume < 0L) {
+            Log.e("MarketRepository", "Invalid candle: negative volume (${candle.volume})")
+            return false
+        }
 
-        return candle.high >= maxOf(
+        val highValid = candle.high >= maxOf(
             candle.open,
             candle.close,
             candle.low
-        ) && candle.low <= minOf(
+        )
+        if (!highValid) {
+            Log.e("MarketRepository", "Invalid candle: high violation ($candle)")
+            return false
+        }
+
+        val lowValid = candle.low <= minOf(
             candle.open,
             candle.close,
             candle.high
         )
+        if (!lowValid) {
+            Log.e("MarketRepository", "Invalid candle: low violation ($candle)")
+            return false
+        }
+
+        return true
     }
 
     // ---------------------------------------------------------

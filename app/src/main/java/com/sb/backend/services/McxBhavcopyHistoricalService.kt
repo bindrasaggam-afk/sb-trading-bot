@@ -1,5 +1,6 @@
 package com.sb.backend.services
 
+import android.util.Log
 import com.sb.backend.models.Candle
 import com.sb.backend.repositories.MarketRepository
 import org.json.JSONArray
@@ -42,21 +43,31 @@ class McxBhavcopyHistoricalService(
     @Volatile private var errors = 0
     @Volatile private var lastError = ""
 
-    fun snapshot(): JSONObject = JSONObject()
-        .put("status", status)
-        .put("running", running)
-        .put("source", "mtf.trading MCX bhavcopy archive (MCX daily bhavcopy mirror)")
-        .put("attribution", "mtf.trading")
-        .put("timeframe", "1D")
-        .put("from_date", "2026-08-09")
-        .put("to_date", "2026-11-09")
-        .put("dates_checked", datesChecked)
-        .put("dates_available", datesAvailable)
-        .put("candles_fetched", candlesFetched)
-        .put("candles_saved", candlesSaved)
-        .put("skipped_dates", skippedDates)
-        .put("errors", errors)
-        .put("last_error", lastError)
+    fun snapshot(): JSONObject {
+        val tz = TimeZone.getTimeZone("Asia/Kolkata")
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
+        val now = Calendar.getInstance(tz)
+        val threeMonthsAgo = Calendar.getInstance(tz).apply {
+            timeInMillis = now.timeInMillis
+            add(Calendar.MONTH, -3)
+        }
+
+        return JSONObject()
+            .put("status", status)
+            .put("running", running)
+            .put("source", "mtf.trading MCX bhavcopy archive (MCX daily bhavcopy mirror)")
+            .put("attribution", "mtf.trading")
+            .put("timeframe", "1D")
+            .put("from_date", sdf.format(threeMonthsAgo.time))
+            .put("to_date", sdf.format(now.time))
+            .put("dates_checked", datesChecked)
+            .put("dates_available", datesAvailable)
+            .put("candles_fetched", candlesFetched)
+            .put("candles_saved", candlesSaved)
+            .put("skipped_dates", skippedDates)
+            .put("errors", errors)
+            .put("last_error", lastError)
+    }
 
     @Synchronized
     fun importThreeMonths(): JSONObject {
@@ -102,30 +113,33 @@ class McxBhavcopyHistoricalService(
                         val timestamp = calendar.timeInMillis
                         val grouped = rows.groupBy { it.first }
                         grouped.forEach { (symbol, records) ->
-                            val batch = records.map { (_, values) ->
-                                Candle(
-                                    symbol = symbol,
-                                    timeframe = "1D",
-                                    timestamp = timestamp,
-                                    open = values[0],
-                                    high = values[1],
-                                    low = values[2],
-                                    close = values[3],
-                                    volume = values[4].toLong().coerceAtLeast(0L),
-                                    isComplete = true
-                                )
-                            }
-                            candlesFetched += batch.size
+                            // Deduplicate: If multiple expiries exist for the same symbol, 
+                            // pick the one with the highest volume (likely the near-month).
+                            val bestRecord = records.maxByOrNull { it.second[4] } ?: return@forEach
+                            
+                            val candle = Candle(
+                                symbol = symbol,
+                                timeframe = "1D",
+                                timestamp = timestamp,
+                                open = bestRecord.second[0],
+                                high = bestRecord.second[1],
+                                low = bestRecord.second[2],
+                                close = bestRecord.second[3],
+                                volume = bestRecord.second[4].toLong().coerceAtLeast(0L),
+                                isComplete = true
+                            )
+                            
+                            candlesFetched++
                             val saved = marketRepository.saveCandles(
                                 symbol = symbol,
                                 exchange = "MCX",
                                 timeframe = "1D",
-                                candles = batch
+                                candles = listOf(candle)
                             )
                             candlesSaved += saved
-                            if (saved != batch.size) {
+                            if (saved != 1) {
                                 throw IllegalStateException(
-                                    "Partial save for $symbol on $date: saved=$saved fetched=${batch.size}"
+                                    "Save failed for $symbol on $date"
                                 )
                             }
                         }
@@ -202,10 +216,16 @@ class McxBhavcopyHistoricalService(
             val low = number(row, "LowPrice", "Low", "LwPric")
             val close = number(row, "ClosePrice", "Close", "ClsPric", "SettlementPrice")
             val volume = number(row, "Volume", "TotalTradedVolume", "TtlTradgVol") ?: 0.0
-            if (open == null || high == null || low == null || close == null) continue
+            if (open == null || high == null || low == null || close == null) {
+                Log.w("McxBhavcopy", "Null OHLC for $symbol on $date")
+                continue
+            }
             if (open <= 0.0 || high < maxOf(open, close, low) ||
                 low > minOf(open, close) || close <= 0.0 || volume < 0.0
-            ) continue
+            ) {
+                Log.w("McxBhavcopy", "Validation failed for $symbol on $date: O=$open H=$high L=$low C=$close V=$volume")
+                continue
+            }
 
             result.add(symbol to listOf(open, high, low, close, volume))
         }

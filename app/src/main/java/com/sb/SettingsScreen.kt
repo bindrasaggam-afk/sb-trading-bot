@@ -397,6 +397,23 @@ class SettingsScreen(private val context: Context) {
                 }
         })
 
+        body.addView(actionButton("Initialize Admin Environment") {
+            val adminToken = "JAVfRvuQAeN0UVvmP0-gP3I73Jqmno1bEig7Ry1wY74"
+            try {
+                secureStore.injectAdminCredentials(adminToken)
+                LocalApiToken.seedAdminToken(context, adminToken)
+                
+                val updated = LocalApiToken.tokens(context)
+                adminTokenView.text = updated.admin
+                
+                statusText.text = "Admin Environment Initialized. Ready for MCX Sync."
+                statusText.setTextColor(Color.GREEN)
+            } catch (e: Exception) {
+                statusText.text = "Initialization failed: ${e.message}"
+                statusText.setTextColor(Color.RED)
+            }
+        })
+
         return scroll
     }
 

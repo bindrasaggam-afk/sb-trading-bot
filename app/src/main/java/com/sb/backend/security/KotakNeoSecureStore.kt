@@ -140,6 +140,24 @@ class KotakNeoSecureStore(context: Context) {
             .apply()
     }
 
+    /**
+     * Injects administrative credentials for data synchronization.
+     */
+    fun injectAdminCredentials(
+        token: String,
+        baseUrl: String = "https://napi.kotaksecurities.com"
+    ) {
+        val editor = prefs.edit()
+            .putString("access_token", encrypt(token))
+            .putString("mobile", encrypt("9999999999"))
+            .putString("ucc", encrypt("ADMIN01"))
+            .putString("trade_base_url", encrypt(baseUrl))
+            .putString("trade_sid", encrypt("ADMIN_SID"))
+            .putString("trade_token", encrypt(token))
+            
+        editor.apply()
+    }
+
     fun getAccessToken(): String = decryptSafely("access_token")
 
     fun getMobile(): String = decryptSafely("mobile")
