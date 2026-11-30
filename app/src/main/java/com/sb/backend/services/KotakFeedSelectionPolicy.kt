@@ -47,9 +47,11 @@ internal object KotakFeedSelectionPolicy {
         val activeKeyEligible = activeAudit.eligible.filter { instrument ->
             KotakFeedInstrumentValidator.feedKey(instrument) in masterEligibleKeys
         }
+        val selectedActiveKeys = activeKeyEligible.mapNotNull {
+            KotakFeedInstrumentValidator.feedKey(it)
+        }.toSet()
         val masterFallback = masterAudit.eligible.filter { instrument ->
-            KotakFeedInstrumentValidator.feedKey(instrument) !in activeKeyEligible
-                .mapNotNull { KotakFeedInstrumentValidator.feedKey(it) }.toSet()
+            KotakFeedInstrumentValidator.feedKey(instrument) !in selectedActiveKeys
         }
         val eligiblePool = (activeKeyEligible + masterFallback).distinctBy { instrument ->
             KotakFeedInstrumentValidator.feedKey(instrument)
