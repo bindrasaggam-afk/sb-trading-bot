@@ -298,7 +298,7 @@ class KotakNeoWebSocketClient(
                     put("auth", sid)
                     put("format", "native_batch")
                     put("source", "NEOTRADEAPI")
-                    put("platform", "NEOTRADEAPI")
+                    put("platform", "Web")
                     put("sdk_version", 1.1)
                     put("sdk_date", "2026-11-30")
                     put("conn_req_time", System.currentTimeMillis())
