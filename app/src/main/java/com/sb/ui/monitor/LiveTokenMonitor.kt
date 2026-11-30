@@ -43,6 +43,9 @@ class LiveTokenMonitor(
     private var metricsPollJob: Job? = null
     private var instruments: List<Instrument> = emptyList()
     private var tickKeys: Set<String> = emptySet()
+    private val LIVE_TICK_FRESHNESS_MS = 60_000L
+    private val HEALTH_DIALOG_REFRESH_MS = 5_000L
+    private var lastHealthDialogRefreshAt = 0L
     private var counts = LiveTokenCounts()
     private var tokenAudit = TokenAuditSummary()
     private var activeCategory: LiveTokenCategory? = null
@@ -373,7 +376,7 @@ class LiveTokenMonitor(
                 val now = System.currentTimeMillis()
                 tickKeys = ticks.filterValues { tick ->
                     tick.receivedAt > 0L && (now - tick.receivedAt).coerceAtLeast(0L) <= LIVE_TICK_FRESHNESS_MS
-                }.keys.toSet()
+                }.keys.map { it.key() }.toSet()
                 applySnapshot()
             }
         }
@@ -431,7 +434,7 @@ class LiveTokenMonitor(
         val now = System.currentTimeMillis()
         tickKeys = MarketFeedRepository.observeTicks().value.filterValues { tick ->
             tick.receivedAt > 0L && (now - tick.receivedAt).coerceAtLeast(0L) <= LIVE_TICK_FRESHNESS_MS
-        }.keys.toSet()
+        }.keys.map { it.key() }.toSet()
     }
 
     private fun applySnapshot() {
@@ -562,6 +565,9 @@ class LiveTokenMonitor(
 
     private fun renderTickHealthDialog() {
         val list = tickHealthList ?: return
+        val now = System.currentTimeMillis()
+        if (now - lastHealthDialogRefreshAt < HEALTH_DIALOG_REFRESH_MS) return
+        lastHealthDialogRefreshAt = now
         val feed = KotakSessionCoordinator.liveFeed()
         val healthRows = feed?.instrumentTickHealthReport().orEmpty()
         val counts = healthRows.groupingBy { it.status }.eachCount()
