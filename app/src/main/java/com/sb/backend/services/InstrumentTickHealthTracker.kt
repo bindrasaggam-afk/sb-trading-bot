@@ -13,6 +13,23 @@ internal class InstrumentTickHealthTracker {
         val acceptedByCandlePipeline: Boolean
     )
 
+    data class HealthRow(
+        val exchange: String,
+        val symbol: String,
+        val token: String,
+        val status: Status,
+        val ageMillis: Long?,
+        val lastPrice: Double?,
+        val acceptedByCandlePipeline: Boolean?
+    )
+
+    enum class Status {
+        NO_TICK,
+        LIVE,
+        STALE,
+        PIPELINE_REJECTED
+    }
+
     private val lastTicks = ConcurrentHashMap<String, Snapshot>()
 
     fun record(
@@ -34,7 +51,38 @@ internal class InstrumentTickHealthTracker {
 
     fun snapshot(): List<Snapshot> = lastTicks.values.sortedByDescending { it.lastReceivedAt }
 
-    fun latestReceivedAt(): Long = lastTicks.values.maxOfOrNull { it.lastReceivedAt } ?: 0L
+    fun healthReport(
+        instruments: List<Instrument>,
+        now: Long = System.currentTimeMillis(),
+        staleAfterMillis: Long = 60_000L
+    ): List<HealthRow> {
+        require(staleAfterMillis > 0L)
+        val latest = lastTicks
+        return instruments.distinctBy {
+            "${it.exchange.trim().uppercase()}|${it.symbol.trim().uppercase()}"
+        }.map { instrument ->
+            val key = "${instrument.exchange.trim().uppercase()}|${instrument.symbol.trim().uppercase()}"
+            val snapshot = latest[key]
+            val age = snapshot?.let { (now - it.lastReceivedAt).coerceAtLeast(0L) }
+            val status = when {
+                snapshot == null -> Status.NO_TICK
+                age!! > staleAfterMillis -> Status.STALE
+                !snapshot.acceptedByCandlePipeline -> Status.PIPELINE_REJECTED
+                else -> Status.LIVE
+            }
+            HealthRow(
+                exchange = instrument.exchange,
+                symbol = instrument.symbol,
+                token = instrument.token.orEmpty(),
+                status = status,
+                ageMillis = age,
+                lastPrice = snapshot?.lastPrice,
+                acceptedByCandlePipeline = snapshot?.acceptedByCandlePipeline
+            )
+        }.sortedWith(compareBy<HealthRow> { it.status.ordinal }.thenBy { it.exchange }.thenBy { it.symbol })
+    }
+
+    fun latestReceivedAt() = lastTicks.values.maxOfOrNull { it.lastReceivedAt } ?: 0L
 
     fun count(): Int = lastTicks.size
 }
