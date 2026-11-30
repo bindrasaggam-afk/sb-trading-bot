@@ -631,6 +631,8 @@ class LiveTokenMonitor(
             val rows = withContext(Dispatchers.IO) {
                 val feed = KotakSessionCoordinator.liveFeed()
                 val tickMetrics = feed?.liveTickMetrics()
+                val subscriptionMetrics = feed?.webSocketClient()?.subscriptionMetrics()
+                val persistenceMetrics = feed?.tickPersistenceMetrics()
                 val runtime = MarketRuntimeService.status.value
                 val signalLastRun = try {
                     SignalsPlatform.repository(context).getLastRun()
@@ -669,7 +671,11 @@ class LiveTokenMonitor(
                 }
                 listOf(
                     "Feed connected: ${KotakSessionCoordinator.isFeedConnected()} • authenticated: ${KotakSessionCoordinator.isFeedAuthenticated()}",
-                    "Active Keys: ${subscribedKeys().size} • instruments with mapped ticks: ${tickMetrics?.instrumentsWithTicks ?: 0}",
+                    "Active Keys: ${subscribedKeys().size} • feed eligible: ${tickMetrics?.eligibleInstruments ?: 0} • ticked instruments: ${tickMetrics?.instrumentsWithTicks ?: 0}",
+                    "Subscription: tracked ${subscriptionMetrics?.trackedScripSubscriptions ?: 0} • attempts ${subscriptionMetrics?.tokenSendAttempts ?: 0} • send OK ${subscriptionMetrics?.successfulTokenSends ?: 0} • batches ${subscriptionMetrics?.batchesSent ?: 0} • send failures ${subscriptionMetrics?.sendFailures ?: 0} • ACK messages ${subscriptionMetrics?.acknowledgementMessages ?: 0} (not token-level ACK)",
+                    "Frames received/parse-fail/empty/invalid-LTP: ${tickMetrics?.framesReceived ?: 0}/${tickMetrics?.frameParseFailures ?: 0}/${tickMetrics?.emptyDecodedFrames ?: 0}/${tickMetrics?.invalidLtp ?: 0}",
+                    "Ticks parsed/mapped/accepted/rejected/unmapped: ${tickMetrics?.parsed ?: 0}/${tickMetrics?.mapped ?: 0}/${tickMetrics?.accepted ?: 0}/${tickMetrics?.rejected ?: 0}/${tickMetrics?.unmapped ?: 0}",
+                    "Tick persistence enqueued/processed/dropped/failed/queue: ${persistenceMetrics?.enqueued ?: 0}/${persistenceMetrics?.processed ?: 0}/${persistenceMetrics?.dropped ?: 0}/${persistenceMetrics?.failed ?: 0}/${persistenceMetrics?.queueSize ?: 0}",
                     "Market Runtime: ${runtime.state} • tracked instruments: ${runtime.trackedInstruments} • processed ticks: ${runtime.processedTicks}",
                     "Candle persistence: saved ${runtime.savedCandles} • failed ${runtime.failedWrites} • queue ${runtime.queueDepth} • mode ${runtime.persistenceMode}",
                     "Signals service initialized: ${SignalsPlatform.analysisService() != null}",
