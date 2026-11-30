@@ -185,6 +185,10 @@ class KotakNeoLiveFeedService(
             onAuthenticated = {
                 subscribeAll()
                 startQuoteRetryWorker()
+            },
+            onExchangeDividers = { values ->
+                parser.setDividers(values)
+                onStatus("Kotak native_batch price dividers loaded: ${values.size} exchanges")
             }
         )
 
