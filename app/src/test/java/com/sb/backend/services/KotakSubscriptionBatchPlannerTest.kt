@@ -27,6 +27,29 @@ class KotakSubscriptionBatchPlannerTest {
     }
 
     @Test
+    fun priorityRequestEvictsLastSelectedScripAndKeepsTotalWithinLimit() {
+        val result = KotakSubscriptionBatchPlanner.prioritySelection(
+            current = listOf("A", "B", "C"),
+            requested = listOf("CHART"),
+            limit = 3
+        )
+        assertEquals(listOf("A", "B", "CHART"), result.selected)
+        assertEquals(listOf("C"), result.evicted)
+        assertTrue(result.rejected.isEmpty())
+    }
+
+    @Test
+    fun priorityRequestIsNoOpForAlreadyTrackedToken() {
+        val result = KotakSubscriptionBatchPlanner.prioritySelection(
+            current = listOf("A", "B"),
+            requested = listOf("A"),
+            limit = 2
+        )
+        assertEquals(listOf("A", "B"), result.selected)
+        assertTrue(result.evicted.isEmpty())
+    }
+
+    @Test
     fun trimsRemovesBlankAndDeduplicatesPreservingOrder() {
         val batches = KotakSubscriptionBatchPlanner.batches(
             listOf(" nse_cm|1 ", "", "nse_cm|1", "nse_cm|2")
