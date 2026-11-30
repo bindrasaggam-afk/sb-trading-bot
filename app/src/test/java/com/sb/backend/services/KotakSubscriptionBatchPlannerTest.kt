@@ -17,6 +17,16 @@ class KotakSubscriptionBatchPlannerTest {
     }
 
     @Test
+    fun subscriptionBudgetReservesIndexSlotsWithinBrokerTotalLimit() {
+        assertEquals(2_996, KotakSubscriptionBatchPlanner.MAX_SCRIP_SUBSCRIPTIONS)
+        assertEquals(3_000, KotakSubscriptionBatchPlanner.MAX_TOTAL_SUBSCRIPTIONS)
+        val selected = (1..10_000).map { "nse_cm|$it" }
+            .take(KotakSubscriptionBatchPlanner.MAX_SCRIP_SUBSCRIPTIONS)
+        assertEquals(2_996, selected.size)
+        assertEquals(4, KotakSubscriptionBatchPlanner.MAX_TOTAL_SUBSCRIPTIONS - selected.size)
+    }
+
+    @Test
     fun trimsRemovesBlankAndDeduplicatesPreservingOrder() {
         val batches = KotakSubscriptionBatchPlanner.batches(
             listOf(" nse_cm|1 ", "", "nse_cm|1", "nse_cm|2")
