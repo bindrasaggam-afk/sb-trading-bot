@@ -1056,26 +1056,34 @@ class KotakNeoLiveFeedService(
 
     fun webSocketClient(): KotakNeoWebSocketClient? = client
 
-    fun liveTickMetrics(): LiveTickMetrics = LiveTickMetrics(
-        parsed = parsedTickCount.get(),
-        mapped = mappedTickCount.get(),
-        accepted = acceptedTickCount.get(),
-        rejected = rejectedTickCount.get(),
-        unmapped = unmappedTickCount.get(),
-        framesReceived = receivedFrameCount.get(),
-        emptyDecodedFrames = emptyDecodedFrameCount.get(),
-        frameParseFailures = frameParseFailureCount.get(),
-        invalidLtp = invalidLtpCount.get(),
-        instrumentsWithTicks = instrumentTickHealth.count(),
-        latestInstrumentTickAt = instrumentTickHealth.latestReceivedAt(),
-        eligibleInstruments = instrumentMap.size,
-        excludedInactive = feedEligibilityAudit.inactive,
-        excludedIndices = feedEligibilityAudit.indices,
-        excludedMissingToken = feedEligibilityAudit.missingToken,
-        excludedMalformedToken = feedEligibilityAudit.malformedToken,
-        excludedUnsupportedSegment = feedEligibilityAudit.unsupportedSegment,
-        excludedDuplicateToken = feedEligibilityAudit.duplicateTokenRecords
-    )
+    fun liveTickMetrics(): LiveTickMetrics {
+        val snapshots = instrumentTickHealth.snapshot()
+        val now = System.currentTimeMillis()
+        val freshCount = snapshots.count { snapshot ->
+            snapshot.lastReceivedAt > 0L &&
+                (now - snapshot.lastReceivedAt).coerceAtLeast(0L) <= FRESH_TICK_WINDOW_MS
+        }
+        return LiveTickMetrics(
+            parsed = parsedTickCount.get(),
+            mapped = mappedTickCount.get(),
+            accepted = acceptedTickCount.get(),
+            rejected = rejectedTickCount.get(),
+            unmapped = unmappedTickCount.get(),
+            framesReceived = receivedFrameCount.get(),
+            emptyDecodedFrames = emptyDecodedFrameCount.get(),
+            frameParseFailures = frameParseFailureCount.get(),
+            invalidLtp = invalidLtpCount.get(),
+            instrumentsWithTicks = freshCount,
+            latestInstrumentTickAt = instrumentTickHealth.latestReceivedAt(),
+            eligibleInstruments = instrumentMap.size,
+            excludedInactive = feedEligibilityAudit.inactive,
+            excludedIndices = feedEligibilityAudit.indices,
+            excludedMissingToken = feedEligibilityAudit.missingToken,
+            excludedMalformedToken = feedEligibilityAudit.malformedToken,
+            excludedUnsupportedSegment = feedEligibilityAudit.unsupportedSegment,
+            excludedDuplicateToken = feedEligibilityAudit.duplicateTokenRecords
+        )
+    }
 
     internal fun instrumentTickHealthSnapshot(): List<InstrumentTickHealthTracker.Snapshot> =
         instrumentTickHealth.snapshot()
