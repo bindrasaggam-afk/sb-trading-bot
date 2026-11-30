@@ -299,6 +299,7 @@ class KotakNeoLiveFeedService(
         val chartRequests = requestedInstruments.entries
             .map { it.key to it.value }
             .filter { (key, _) -> key !in nextMasterMap.keys }
+            .take(KotakSubscriptionBatchPlanner.MAX_SCRIP_SUBSCRIPTIONS)
             .toMap()
 
         val availableScripSlots = (KotakSubscriptionBatchPlanner.MAX_SCRIP_SUBSCRIPTIONS -
