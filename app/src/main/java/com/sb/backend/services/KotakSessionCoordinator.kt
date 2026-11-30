@@ -11,7 +11,9 @@ import com.sb.backend.models.Instrument
 import com.sb.backend.security.KotakNeoSecureStore
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 import org.json.JSONObject
@@ -61,6 +63,11 @@ object KotakSessionCoordinator {
 
     @Volatile
     private var feedSelectionSummary = "Feed selection: not calculated"
+
+    private val feedRotationOffset = AtomicInteger(0)
+    private val feedRotationLock = Any()
+    private var feedRotationScheduler: ScheduledExecutorService? = null
+    private val FEED_ROTATION_INTERVAL_SECONDS = 60L
 
     @Volatile
     private var statusListener: ((String) -> Unit)? = null
@@ -186,6 +193,7 @@ object KotakSessionCoordinator {
                 )
 
                 if (forceReconnect) {
+                    feedRotationOffset.set(0)
                     closeFeed()
                 }
 
@@ -245,6 +253,7 @@ object KotakSessionCoordinator {
                 }
 
                 service.connect()
+                startFeedRotation(service)
             } catch (e: Exception) {
                 updateStatus("Live feed failed: ${e.message}")
             } finally {
@@ -336,27 +345,82 @@ object KotakSessionCoordinator {
         }
     }
 
+    private fun calculateFeedSelection(rotationOffset: Int): KotakFeedSelectionPolicy.Result {
+        val repository = BackendManager.instruments()
+        val activeKeys = MarketDataManager.activeKeys()
+        val masterRows = repository.getActive(50_000)
+        val activeKeyRows = activeKeys.mapNotNull { key ->
+            repository.findBySymbol(key.symbol, key.exchange)
+        }
+        val missingMasterRows = activeKeys.size - activeKeyRows.size
+        val selection = KotakFeedSelectionPolicy.select(activeKeyRows, masterRows, rotationOffset)
+        val selectedScrips = selection.selected.count {
+            !it.segment.trim().equals("INDEX", ignoreCase = true)
+        }
+        feedSelectionSummary =
+            "Feed selection: Active Keys=${activeKeys.size}, master matched=${selection.activeKeyRows}, " +
+                "missing master rows=${missingMasterRows}, master eligible non-index=${selection.eligibleNonIndex}, " +
+                "selected scrips=${selectedScrips}, indices=${selection.selectedIndices}, " +
+                "rotation offset=${selection.rotationOffsetUsed}/${selection.rotationPoolSize}, " +
+                "next offset=${selection.nextRotationOffset}, " +
+                "master duplicate-token rows=${selection.masterDuplicateTokenRecords}, " +
+                "limit-excluded=${selection.excludedBySubscriptionLimit}, excluded/rejected=${selection.rejectedOrExcluded} " +
+                "(Active Keys priority; round-robin Master fill; not Broker ACK)"
+        return selection
+    }
+
     private fun activeInstrumentsForFeed(): List<Instrument> {
         return try {
-            val repository = BackendManager.instruments()
-            val activeKeys = MarketDataManager.activeKeys()
-            val masterRows = repository.getActive(50_000)
-            val activeKeyRows = activeKeys.mapNotNull { key ->
-                repository.findBySymbol(key.symbol, key.exchange)
-            }
-            val missingMasterRows = activeKeys.size - activeKeyRows.size
-            val selection = KotakFeedSelectionPolicy.select(activeKeyRows, masterRows)
-            feedSelectionSummary =
-                "Feed selection: Active Keys=${activeKeys.size}, master matched=${selection.activeKeyRows}, " +
-                    "missing master rows=${missingMasterRows}, eligible non-index=${selection.eligibleNonIndex}, " +
-                    "indices=${selection.selectedIndices}, selected total=${selection.selected.size}, " +
-                    "master duplicate-token rows=${selection.masterDuplicateTokenRecords}, " +
-                    "limit-excluded=${selection.excludedBySubscriptionLimit}, excluded/rejected=${selection.rejectedOrExcluded} " +
-                    "(active keys prioritized then active Master fill; not Broker ACK)"
-            selection.selected
+            calculateFeedSelection(feedRotationOffset.get()).selected
         } catch (e: Exception) {
             feedSelectionSummary = "Feed selection failed: ${e.message ?: "unknown"}"
             emptyList()
+        }
+    }
+
+    private fun startFeedRotation(service: KotakNeoLiveFeedService) {
+        synchronized(feedRotationLock) {
+            feedRotationScheduler?.shutdownNow()
+            feedRotationScheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
+                Thread(runnable, "kotak-feed-rotation").apply { isDaemon = true }
+            }.also { scheduler ->
+                scheduler.scheduleWithFixedDelay(
+                    {
+                        if (!service.isAuthenticated()) return@scheduleWithFixedDelay
+                        try {
+                            executor.execute {
+                                try {
+                                    val currentOffset = feedRotationOffset.get()
+                                    val current = calculateFeedSelection(currentOffset)
+                                    if (current.rotationPoolSize <= current.selectedIndices ||
+                                        current.nextRotationOffset == currentOffset
+                                    ) return@execute
+                                    feedRotationOffset.set(current.nextRotationOffset)
+                                    val next = calculateFeedSelection(current.nextRotationOffset)
+                                    service.rotateSubscriptions(next.selected)
+                                    updateStatus(
+                                        "Live feed rotated subscription batch: offset ${next.rotationOffsetUsed}/${next.rotationPoolSize}; " +
+                                            "selected scrips ${next.selected.count { !it.segment.trim().equals("INDEX", ignoreCase = true) }}"
+                                    )
+                                } catch (error: Exception) {
+                                    updateStatus("Feed rotation failed: ${error.message ?: "unknown"}")
+                                }
+                            }
+                        } catch (_: Exception) {
+                        }
+                    },
+                    FEED_ROTATION_INTERVAL_SECONDS,
+                    FEED_ROTATION_INTERVAL_SECONDS,
+                    TimeUnit.SECONDS
+                )
+            }
+        }
+    }
+
+    private fun stopFeedRotation() {
+        synchronized(feedRotationLock) {
+            feedRotationScheduler?.shutdownNow()
+            feedRotationScheduler = null
         }
     }
 
@@ -694,6 +758,7 @@ object KotakSessionCoordinator {
             current
         }
 
+        stopFeedRotation()
         service?.close()
     }
 
