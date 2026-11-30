@@ -34,6 +34,7 @@ class KotakNeoLiveFeedService(
     private val emptyDecodedFrameCount = AtomicLong(0L)
     private val frameParseFailureCount = AtomicLong(0L)
     private val invalidLtpCount = AtomicLong(0L)
+    private val instrumentTickHealth = InstrumentTickHealthTracker()
 
     // Counts parsed market ticks; accepted/rejected are pipeline outcomes.
     private val parsedTickCount = AtomicLong(0L)
@@ -52,6 +53,8 @@ class KotakNeoLiveFeedService(
         val emptyDecodedFrames: Long = 0L,
         val frameParseFailures: Long = 0L,
         val invalidLtp: Long = 0L,
+        val instrumentsWithTicks: Int = 0,
+        val latestInstrumentTickAt: Long = 0L,
         val eligibleInstruments: Int = 0,
         val excludedInactive: Int = 0,
         val excludedIndices: Int = 0,
@@ -577,6 +580,7 @@ class KotakNeoLiveFeedService(
 
             val symbol: String
             val exchange: String
+            var resolvedInstrument: Instrument? = null
 
             if (tick.isIndex) {
                 symbol = indexSymbol(tick.symbol)
@@ -615,6 +619,7 @@ class KotakNeoLiveFeedService(
                         return@forEach
                     }
 
+                resolvedInstrument = instrument
                 symbol = instrument.symbol
                 exchange = instrument.exchange
             }
@@ -723,6 +728,9 @@ class KotakNeoLiveFeedService(
                     rejectedTickCount.incrementAndGet()
                 }
                 outcomeCounted = true
+                resolvedInstrument?.let { instrument ->
+                    instrumentTickHealth.record(instrument, received, tick.ltp, tickResult.accepted)
+                }
                 LiveQuoteCache.updateIfAccepted(quote, tickResult.accepted)
 
                 if (MarketDataManager.currentConnection() !=
@@ -975,6 +983,8 @@ class KotakNeoLiveFeedService(
         emptyDecodedFrames = emptyDecodedFrameCount.get(),
         frameParseFailures = frameParseFailureCount.get(),
         invalidLtp = invalidLtpCount.get(),
+        instrumentsWithTicks = instrumentTickHealth.count(),
+        latestInstrumentTickAt = instrumentTickHealth.latestReceivedAt(),
         eligibleInstruments = instrumentMap.size,
         excludedInactive = feedEligibilityAudit.inactive,
         excludedIndices = feedEligibilityAudit.indices,
@@ -983,6 +993,9 @@ class KotakNeoLiveFeedService(
         excludedUnsupportedSegment = feedEligibilityAudit.unsupportedSegment,
         excludedDuplicateToken = feedEligibilityAudit.duplicateTokenRecords
     )
+
+    fun instrumentTickHealthSnapshot(): List<InstrumentTickHealthTracker.Snapshot> =
+        instrumentTickHealth.snapshot()
 
     fun tickPersistenceMetrics(): TickPersistenceMetrics {
         return TickPersistenceMetrics(
