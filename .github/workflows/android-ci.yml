@@ -9,6 +9,10 @@ on:
       - feature/platform-hardening
       - work/live-tick-a-to-z
 
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
