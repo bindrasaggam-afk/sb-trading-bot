@@ -9,7 +9,7 @@ import java.util.Locale
  */
 internal object KotakFeedInstrumentValidator {
 
-    private val supportedSegments = setOf("nse_cm", "nse_fo", "nse_com", "bse_cm", "bse_fo", "bse_cd", "bse_co", "mcx_fo")
+    private val supportedSegments = setOf("nse_cm", "nse_fo", "nse_com", "bse_cm", "bse_fo", "bse_cd", "bse_co", "mcx_fo", "cde_fo")
 
     data class Result(
         val eligible: List<Instrument>,
@@ -38,6 +38,9 @@ internal object KotakFeedInstrumentValidator {
         val exchange = instrument.exchange.trim().uppercase(Locale.ROOT)
         val segment = instrument.segment.trim().uppercase(Locale.ROOT)
         val type = instrument.instrumentType.trim().uppercase(Locale.ROOT)
+        if (exchange == "CDS" || segment.contains("CDS") || type.contains("CDS")) {
+            return "cde_fo"
+        }
         val derivative = listOf(segment, type).any { value ->
             value.contains("FO") || value.contains("FUT") ||
                 value.contains("OPT") || value.contains("DERIV")
