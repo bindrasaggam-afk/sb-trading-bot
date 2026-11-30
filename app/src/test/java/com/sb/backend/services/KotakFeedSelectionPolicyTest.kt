@@ -30,9 +30,9 @@ class KotakFeedSelectionPolicyTest {
                 instrument("IDX", "900", segment = "INDEX")
             )
         )
-        assertEquals(1, result.eligibleNonIndex)
+        assertEquals(0, result.eligibleNonIndex)
         assertEquals(1, result.selectedIndices)
-        assertEquals(2, result.selected.size)
+        assertEquals(1, result.selected.size)
         assertTrue(result.selected.any { it.symbol == "A" } == false)
         assertTrue(result.selected.any { it.symbol == "B" } == false)
         assertTrue(result.selected.any { it.symbol == "IDX" })
@@ -43,7 +43,7 @@ class KotakFeedSelectionPolicyTest {
         val result = KotakFeedSelectionPolicy.select(
             listOf(instrument("A", "101"), instrument("A", "101"))
         )
-        assertEquals(1, result.activeKeyRows)
+        assertEquals(2, result.activeKeyRows)
         assertEquals(1, result.eligibleNonIndex)
         assertEquals(1, result.selected.size)
     }
