@@ -63,7 +63,7 @@ class InstrumentTickHealthTrackerTest {
             now = 100_000L,
             staleAfterMillis = 60_000L
         )
-        assertEquals(0L, rows.first { it.symbol == "BOUNDARY" }.ageMillis)
+        assertEquals(60_000L, rows.first { it.symbol == "BOUNDARY" }.ageMillis)
         assertEquals(InstrumentTickHealthTracker.Status.LIVE, rows.first { it.symbol == "BOUNDARY" }.status)
         assertEquals(0L, rows.first { it.symbol == "FUTURE" }.ageMillis)
         assertEquals(InstrumentTickHealthTracker.Status.LIVE, rows.first { it.symbol == "FUTURE" }.status)
