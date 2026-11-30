@@ -517,10 +517,13 @@ class SettingsScreen(private val context: Context) {
 
                                     statusText.text = "Validating MPIN..."
                                     thread {
+                                        var failureStage = "MPIN validation"
                                         try {
                                             val session = client.validateMpin(
                                                 token, viewSession, mpin
                                             )
+
+                                            failureStage = "encrypted session save/read-back"
                                             secureStore.saveTradeSession(
                                                 session.token,
                                                 session.sid,
@@ -530,7 +533,7 @@ class SettingsScreen(private val context: Context) {
 
                                             android.os.Handler(context.mainLooper).post {
                                                 statusText.text =
-                                                    "MPIN validated. Session saved; syncing scrip master..."
+                                                    "MPIN validated. Session saved and verified; syncing scrip master..."
                                                 statusText.setTextColor(Color.GREEN)
                                                 KotakSessionCoordinator.initialize(
                                                     context
@@ -540,9 +543,12 @@ class SettingsScreen(private val context: Context) {
                                                 )
                                             }
                                         } catch (e: Exception) {
+                                            val safeReason = e.message
+                                                ?.takeIf { it.isNotBlank() }
+                                                ?: e.javaClass.simpleName
                                             android.os.Handler(context.mainLooper).post {
                                                 statusText.text =
-                                                    "MPIN validation failed. Check credentials and API response; no session saved."
+                                                    "$failureStage failed: $safeReason. Session not confirmed."
                                                 statusText.setTextColor(Color.RED)
                                             }
                                         }
