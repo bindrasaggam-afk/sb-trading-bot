@@ -997,6 +997,18 @@ class KotakNeoLiveFeedService(
     internal fun instrumentTickHealthSnapshot(): List<InstrumentTickHealthTracker.Snapshot> =
         instrumentTickHealth.snapshot()
 
+    internal fun instrumentTickHealthReport(
+        now: Long = System.currentTimeMillis(),
+        staleAfterMillis: Long = 60_000L
+    ): List<InstrumentTickHealthTracker.HealthRow> {
+        val selected = (
+            instrumentMap.values +
+                requestedInstruments.values +
+                activeInstruments.values
+            ).distinctBy { "${it.exchange.trim().uppercase()}|${it.symbol.trim().uppercase()}" }
+        return instrumentTickHealth.healthReport(selected, now, staleAfterMillis)
+    }
+
     fun tickPersistenceMetrics(): TickPersistenceMetrics {
         return TickPersistenceMetrics(
             enqueued = enqueuedTickPersistenceEvents.get(),
