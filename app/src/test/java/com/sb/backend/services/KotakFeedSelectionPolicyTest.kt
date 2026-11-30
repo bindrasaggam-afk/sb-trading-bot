@@ -107,7 +107,7 @@ class KotakFeedSelectionPolicyTest {
         val secondFallback = second.selected.drop(activeKeys.size).map { it.symbol }.toSet()
         assertTrue(firstFallback.intersect(secondFallback).isEmpty())
         assertEquals(first.nextRotationOffset, second.rotationOffsetUsed)
-        assertEquals(9_998, first.rotationPoolSize)
+        assertEquals(10_000, first.rotationPoolSize)
     }
 
     @Test
