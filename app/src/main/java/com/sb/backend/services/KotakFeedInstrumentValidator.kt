@@ -50,6 +50,11 @@ internal object KotakFeedInstrumentValidator {
         }
     }
 
+    fun isUniqueEligible(instrument: Instrument, activeMaster: List<Instrument>): Boolean {
+        val key = feedKey(instrument) ?: return false
+        return audit(activeMaster).eligible.any { feedKey(it) == key }
+    }
+
     fun audit(instruments: List<Instrument>): Result {
         var inactive = 0
         var indices = 0
