@@ -349,9 +349,10 @@ object KotakSessionCoordinator {
             feedSelectionSummary =
                 "Feed selection: Active Keys=${activeKeys.size}, master matched=${selection.activeKeyRows}, " +
                     "missing master rows=${missingMasterRows}, eligible non-index=${selection.eligibleNonIndex}, " +
-                    "indices=${selection.selectedIndices}, master duplicate-token rows=${selection.masterDuplicateTokenRecords}, " +
+                    "indices=${selection.selectedIndices}, selected total=${selection.selected.size}, " +
+                    "master duplicate-token rows=${selection.masterDuplicateTokenRecords}, " +
                     "limit-excluded=${selection.excludedBySubscriptionLimit}, excluded/rejected=${selection.rejectedOrExcluded} " +
-                    "(policy selection; not Broker ACK)"
+                    "(active keys prioritized then active Master fill; not Broker ACK)"
             selection.selected
         } catch (e: Exception) {
             feedSelectionSummary = "Feed selection failed: ${e.message ?: "unknown"}"
