@@ -64,12 +64,8 @@ class KotakNeoAuthClient {
             }
 
             if (statusCode !in 200..299) {
-                throw Exception(
-                    response.optString(
-                        "message",
-                        "Kotak API HTTP error: $statusCode"
-                    )
-                )
+                // Do not surface raw broker response text: it may contain account/session data.
+                throw Exception("Kotak API request rejected (HTTP $statusCode)")
             }
 
             return response
@@ -162,9 +158,9 @@ class KotakNeoAuthClient {
             throw Exception("Trade session incomplete")
         }
 
-        if (feedUrl.isBlank()) {
-            throw Exception("Trade login successful, but feedUrl was not returned. WebSocket cannot connect yet.")
-        } else {
+        // feedUrl is optional in the trade-login payload. SecureStore derives the
+        // broker feed endpoint from baseUrl when this field is absent.
+        if (feedUrl.isNotBlank()) {
             feedUrl = when {
                 feedUrl.startsWith("https://", ignoreCase = true) ->
                     "wss://" + feedUrl.substring(8)
