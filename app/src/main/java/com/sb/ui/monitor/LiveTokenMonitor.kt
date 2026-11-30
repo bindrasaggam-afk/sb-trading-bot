@@ -468,7 +468,7 @@ class LiveTokenMonitor(
             "MASTER ${counts.total} | token ${counts.token} (${if (counts.total > 0) counts.token * 100 / counts.total else 0}%) | " +
                 "missing ${counts.noToken} | invalid ${tokenAudit.invalid} | duplicates ${tokenAudit.duplicate}\n" +
                 "${selectionStatus}\n" +
-                "APP active keys ${subscribedKeys().size} (not Broker ACK) | tick keys ${tickKeys.size}\n" +
+                "APP active keys ${subscribedKeys().size} (not Broker ACK) | fresh tick keys (<60s) ${tickKeys.size}\n" +
                 "WS tracked scrip/index ${subscriptionMetrics?.trackedScripSubscriptions ?: 0}/${subscriptionMetrics?.trackedIndexSubscriptions ?: 0} | " +
                 "send-ok ${subscriptionMetrics?.successfulTokenSends ?: 0} | ACK msgs ${subscriptionMetrics?.acknowledgementMessages ?: 0} | " +
                 "ACK keys accepted/rejected/pending ${subscriptionMetrics?.acknowledgedTokens ?: 0}/${subscriptionMetrics?.rejectedAcknowledgedTokens ?: 0}/${subscriptionMetrics?.pendingAcknowledgementTokens ?: 0} | " +
