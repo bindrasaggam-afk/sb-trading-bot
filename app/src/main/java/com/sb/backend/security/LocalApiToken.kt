@@ -103,19 +103,6 @@ object LocalApiToken {
     fun reset(context: Context): String =
         rotateLocked(prefs(context), System.currentTimeMillis()).admin
 
-    /**
-     * Seeds a specific admin token, primarily for development and 
-     * administrative backfill operations.
-     */
-    @Synchronized
-    fun seedAdminToken(context: Context, token: String) {
-        val prefs = prefs(context)
-        val now = System.currentTimeMillis()
-        val current = tokens(context)
-        val updated = current.copy(admin = token)
-        saveLocked(prefs, updated, now)
-    }
-
     @Synchronized
     fun clear(context: Context) {
         prefs(context).edit()
