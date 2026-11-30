@@ -994,7 +994,7 @@ class KotakNeoLiveFeedService(
         excludedDuplicateToken = feedEligibilityAudit.duplicateTokenRecords
     )
 
-    fun instrumentTickHealthSnapshot(): List<InstrumentTickHealthTracker.Snapshot> =
+    internal fun instrumentTickHealthSnapshot(): List<InstrumentTickHealthTracker.Snapshot> =
         instrumentTickHealth.snapshot()
 
     fun tickPersistenceMetrics(): TickPersistenceMetrics {
