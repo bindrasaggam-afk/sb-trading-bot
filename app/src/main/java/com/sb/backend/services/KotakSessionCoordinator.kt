@@ -392,9 +392,7 @@ object KotakSessionCoordinator {
                                 try {
                                     val currentOffset = feedRotationOffset.get()
                                     val current = calculateFeedSelection(currentOffset)
-                                    if (current.rotationPoolSize <= current.selectedIndices ||
-                                        current.nextRotationOffset == currentOffset
-                                    ) return@execute
+                                    if (current.nextRotationOffset == currentOffset) return@execute
                                     feedRotationOffset.set(current.nextRotationOffset)
                                     val next = calculateFeedSelection(current.nextRotationOffset)
                                     service.rotateSubscriptions(next.selected)
@@ -691,6 +689,7 @@ object KotakSessionCoordinator {
     }
 
     fun clear() {
+        stopFeedRotation()
         val service: KotakNeoLiveFeedService?
         val manager: KotakAutoLoginManager?
 
@@ -711,6 +710,7 @@ object KotakSessionCoordinator {
     }
 
     fun shutdown() {
+        stopFeedRotation()
         val service: KotakNeoLiveFeedService?
         val manager: KotakAutoLoginManager?
 
