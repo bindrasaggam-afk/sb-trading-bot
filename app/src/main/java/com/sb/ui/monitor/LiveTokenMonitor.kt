@@ -403,6 +403,7 @@ class LiveTokenMonitor(
         val tickMetrics = feed?.liveTickMetrics()
         val persistence = feed?.tickPersistenceMetrics()
         val subscriptionMetrics = feed?.webSocketClient()?.subscriptionMetrics()
+        val selectionStatus = KotakSessionCoordinator.feedSelectionStatus()
         val candleDiagnostics = MarketDataManager.candleDiagnostics()
         statusView?.text = if (error != null) {
             error
@@ -410,7 +411,7 @@ class LiveTokenMonitor(
             "Master rows loaded: ${counts.total}  •  token coverage: ${counts.token}/${counts.total} " +
                 "(${if (counts.total > 0) counts.token * 100 / counts.total else 0}%)  •  " +
                 "token-only: ${counts.tokenOnly}  •  missing token: ${counts.noToken}  •  " +
-                "app active keys: ${subscribedKeys().size} (not Broker ACK)  •  tick keys: ${tickKeys.size}  •  " +
+                "${selectionStatus}  •  app active keys: ${subscribedKeys().size} (not Broker ACK)  •  tick keys: ${tickKeys.size}  •  " +
                 "token invalid: ${tokenAudit.invalid}  •  duplicate token records: ${tokenAudit.duplicate}  •  " +
                 "WS tracked: ${subscriptionMetrics?.trackedScripSubscriptions ?: 0}  •  " +
                 "send-ok tokens: ${subscriptionMetrics?.successfulTokenSends ?: 0}  •  " +
