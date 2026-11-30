@@ -60,6 +60,16 @@ class KotakFeedInstrumentValidatorTest {
     }
 
     @Test
+    fun validatesTenThousandUniqueInstrumentsWithoutBulkMasterSubscription() {
+        val rows = (1..10_000).map { index ->
+            instrument("SYM$index", index.toString())
+        }
+        val result = KotakFeedInstrumentValidator.audit(rows)
+        assertEquals(10_000, result.eligible.size)
+        assertEquals(0, result.rejected)
+    }
+
+    @Test
     fun explicitUnsupportedSegmentIsNotSilentlyAccepted() {
         val instrument = instrument("BAD_SEG", "123", feedSegment = "unknown")
         assertEquals(null, KotakFeedInstrumentValidator.feedKey(instrument))
