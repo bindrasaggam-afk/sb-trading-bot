@@ -21,7 +21,12 @@ internal object KotakFeedSelectionPolicy {
         val excludedBySubscriptionLimit: Int = 0,
         val rotationOffsetUsed: Int = 0,
         val nextRotationOffset: Int = 0,
-        val rotationPoolSize: Int = 0
+        val rotationPoolSize: Int = 0,
+        val masterInactive: Int = 0,
+        val masterIndices: Int = 0,
+        val masterMissingToken: Int = 0,
+        val masterMalformedToken: Int = 0,
+        val masterUnsupportedSegment: Int = 0
     )
 
     fun select(
@@ -100,7 +105,12 @@ internal object KotakFeedSelectionPolicy {
             excludedBySubscriptionLimit = excludedBySubscriptionLimit,
             rotationOffsetUsed = rotationOffsetUsed,
             nextRotationOffset = nextRotationOffset,
-            rotationPoolSize = rotationPool.size
+            rotationPoolSize = rotationPool.size,
+            masterInactive = masterAudit.inactive,
+            masterIndices = masterAudit.indices,
+            masterMissingToken = masterAudit.missingToken,
+            masterMalformedToken = masterAudit.malformedToken,
+            masterUnsupportedSegment = masterAudit.unsupportedSegment
         )
     }
 }
