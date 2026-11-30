@@ -363,7 +363,10 @@ object KotakSessionCoordinator {
                 "selected scrips=${selectedScrips}, indices=${selection.selectedIndices}, " +
                 "rotation offset=${selection.rotationOffsetUsed}/${selection.rotationPoolSize}, " +
                 "next offset=${selection.nextRotationOffset}, " +
-                "master duplicate-token rows=${selection.masterDuplicateTokenRecords}, " +
+                "master audit eligible/inactive/index/missing/malformed/unsupported/duplicate=" +
+                    "${selection.eligibleNonIndex}/${selection.masterInactive}/${selection.masterIndices}/" +
+                    "${selection.masterMissingToken}/${selection.masterMalformedToken}/${selection.masterUnsupportedSegment}/" +
+                    "${selection.masterDuplicateTokenRecords}, " +
                 "limit-excluded=${selection.excludedBySubscriptionLimit}, excluded/rejected=${selection.rejectedOrExcluded} " +
                 "(Active Keys priority; round-robin Master fill; not Broker ACK)"
         return selection
