@@ -9,7 +9,7 @@ import java.util.Locale
  */
 internal object KotakFeedInstrumentValidator {
 
-    private val supportedSegments = setOf("nse_cm", "nse_fo", "bse_cm", "bse_fo", "mcx_fo")
+    private val supportedSegments = setOf("nse_cm", "nse_fo", "nse_com", "bse_cm", "bse_fo", "bse_cd", "bse_co", "mcx_fo")
 
     data class Result(
         val eligible: List<Instrument>,
