@@ -582,7 +582,12 @@ class KotakNeoWebSocketClient(
                     put("ack_symbol", true)
                 }
 
-                if (activeSocket.send(payload.toString())) {
+                val sent = try {
+                    activeSocket.send(payload.toString())
+                } catch (e: Exception) {
+                    false
+                }
+                if (sent) {
                     successfulTokenSendCount.addAndGet(batch.size.toLong())
                 } else {
                     subscribeSendFailureCount.incrementAndGet()
