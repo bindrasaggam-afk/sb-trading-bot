@@ -60,6 +60,17 @@ class KotakFeedInstrumentValidatorTest {
     }
 
     @Test
+    fun onDemandEligibilityRequiresTokenUniqueInFullActiveMaster() {
+        val unique = instrument("UNIQUE", "501")
+        val duplicate = instrument("DUP", "502")
+        assertTrue(KotakFeedInstrumentValidator.isUniqueEligible(unique, listOf(unique)))
+        assertTrue(!KotakFeedInstrumentValidator.isUniqueEligible(
+            duplicate,
+            listOf(duplicate, instrument("OTHER", "502"))
+        ))
+    }
+
+    @Test
     fun validatesTenThousandUniqueInstrumentsWithoutBulkMasterSubscription() {
         val rows = (1..10_000).map { index ->
             instrument("SYM$index", index.toString())
