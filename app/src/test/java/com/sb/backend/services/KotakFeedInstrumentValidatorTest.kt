@@ -60,6 +60,13 @@ class KotakFeedInstrumentValidatorTest {
     }
 
     @Test
+    fun acceptsConfiguredCurrencyDerivativesMarketDataSegment() {
+        val currency = instrument("CDS", "880", exchange = "NSE", segment = "CDS", feedSegment = "cde_fo")
+        assertEquals("cde_fo|880", KotakFeedInstrumentValidator.feedKey(currency))
+        assertEquals("cde_fo", KotakFeedInstrumentValidator.resolveSegment(instrument("CDS", "880", exchange = "CDS", segment = "FO")))
+    }
+
+    @Test
     fun onDemandEligibilityRequiresTokenUniqueInFullActiveMaster() {
         val unique = instrument("UNIQUE", "501")
         val duplicate = instrument("DUP", "502")
