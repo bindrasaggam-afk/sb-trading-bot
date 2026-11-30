@@ -23,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -372,7 +373,7 @@ class LiveTokenMonitor(
     private fun startMonitoring() {
         monitorJob?.cancel()
         monitorJob = scope.launch {
-            MarketFeedRepository.observeTicks().collect { ticks ->
+            MarketFeedRepository.observeTicks().debounce(500L).collect { ticks ->
                 val now = System.currentTimeMillis()
                 tickKeys = ticks.filterValues { tick ->
                     tick.receivedAt > 0L && (now - tick.receivedAt).coerceAtLeast(0L) <= LIVE_TICK_FRESHNESS_MS
@@ -384,10 +385,9 @@ class LiveTokenMonitor(
         metricsPollJob = scope.launch {
             while (isActive) {
                 refreshTickFreshness()
-                updateMainCounts()
-                renderCategoryDialog()
+                applySnapshot()
                 renderTickHealthDialog()
-                delay(1_000L)
+                delay(2_000L)
             }
         }
     }
