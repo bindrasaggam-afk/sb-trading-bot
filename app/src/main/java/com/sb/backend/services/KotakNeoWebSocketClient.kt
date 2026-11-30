@@ -691,6 +691,7 @@ class KotakNeoWebSocketClient(
 
         KotakSubscriptionBatchPlanner.batches(indices)
             .forEach { batch ->
+                subscribeBatchSendCount.incrementAndGet()
 
                 val payload = JSONObject().apply {
                     put("event", "subscribeIndices")
