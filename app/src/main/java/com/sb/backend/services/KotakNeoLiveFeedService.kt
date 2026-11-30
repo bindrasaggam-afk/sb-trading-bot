@@ -114,32 +114,19 @@ class KotakNeoLiveFeedService(
     )
 
     private fun instrumentKey(instrument: Instrument): FeedKey? {
-        if (!instrument.isActive) return null
-        if (instrument.segment.trim().equals("INDEX", ignoreCase = true)) {
-            return null
-        }
-
-        val token = instrument.token
-            ?.trim()
-            ?.toLongOrNull()
-            ?: return null
-
-        if (token <= 0L) return null
-
-        return FeedKey(
-            feedSegment = feedSegment(instrument),
-            token = token
-        )
+        val key = KotakFeedInstrumentValidator.feedKey(instrument) ?: return null
+        val parts = key.split("|", limit = 2)
+        if (parts.size != 2) return null
+        val token = parts[1].toLongOrNull()?.takeIf { it > 0L } ?: return null
+        return FeedKey(parts[0], token)
     }
 
+    private val feedEligibilityAudit =
+        KotakFeedInstrumentValidator.audit(instruments)
+
     private val instrumentMap: Map<FeedKey, Instrument> =
-        instruments.mapNotNull { instrument ->
-            val key = try {
-                instrumentKey(instrument)?.let { it to instrument }
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-            key
+        feedEligibilityAudit.eligible.mapNotNull { instrument ->
+            instrumentKey(instrument)?.let { it to instrument }
         }.toMap()
 
     /**
@@ -195,8 +182,9 @@ class KotakNeoLiveFeedService(
         client = ws
 
         onStatus(
-            "Kotak WebSocket connecting. " +
-                "Valid active instruments: ${instrumentMap.size}"
+            "Kotak WebSocket connecting. Eligible instruments: ${instrumentMap.size}; " +
+                "excluded inactive/index/missing/malformed/unsupported/duplicate: " +
+                "${feedEligibilityAudit.rejected}"
         )
 
         ws.connect()
