@@ -50,6 +50,18 @@ class KotakSubscriptionBatchPlannerTest {
     }
 
     @Test
+    fun prioritySelectionRejectsWhenNoSubscriptionSlotsRemain() {
+        val result = KotakSubscriptionBatchPlanner.prioritySelection(
+            current = emptyList(),
+            requested = listOf("CHART"),
+            limit = 0
+        )
+        assertTrue(result.selected.isEmpty())
+        assertTrue(result.evicted.isEmpty())
+        assertEquals(listOf("CHART"), result.rejected)
+    }
+
+    @Test
     fun trimsRemovesBlankAndDeduplicatesPreservingOrder() {
         val batches = KotakSubscriptionBatchPlanner.batches(
             listOf(" nse_cm|1 ", "", "nse_cm|1", "nse_cm|2")
