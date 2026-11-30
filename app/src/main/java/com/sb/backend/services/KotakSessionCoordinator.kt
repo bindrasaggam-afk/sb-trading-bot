@@ -396,9 +396,9 @@ object KotakSessionCoordinator {
                                     val currentOffset = feedRotationOffset.get()
                                     val current = calculateFeedSelection(currentOffset)
                                     if (current.nextRotationOffset == currentOffset) return@execute
-                                    feedRotationOffset.set(current.nextRotationOffset)
                                     val next = calculateFeedSelection(current.nextRotationOffset)
                                     service.rotateSubscriptions(next.selected)
+                                    feedRotationOffset.set(current.nextRotationOffset)
                                     updateStatus(
                                         "Live feed rotated subscription batch: offset ${next.rotationOffsetUsed}/${next.rotationPoolSize}; " +
                                             "selected scrips ${next.selected.count { !it.segment.trim().equals("INDEX", ignoreCase = true) }}"
