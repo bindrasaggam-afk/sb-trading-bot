@@ -33,18 +33,32 @@ internal object KotakFeedSelectionPolicy {
         }
         val indices = indexCandidates.take(MAX_INDEX_SUBSCRIPTIONS)
         val excludedIndexSubscriptions = (indexCandidates.size - indices.size).coerceAtLeast(0)
+
         val activeAudit = KotakFeedInstrumentValidator.audit(uniqueSymbols)
         val masterAudit = KotakFeedInstrumentValidator.audit(masterInstruments)
         val masterEligibleKeys = masterAudit.eligible.mapNotNull {
             KotakFeedInstrumentValidator.feedKey(it)
         }.toSet()
-        val selectedNonIndices = activeAudit.eligible.filter { instrument ->
+
+        // Preserve currently requested/visible instruments first, then fill the
+        // remaining broker budget from the active Master. This avoids leaving
+        // most of the feed idle merely because MarketDataManager has only a
+        // handful of UI subscribers.
+        val activeKeyEligible = activeAudit.eligible.filter { instrument ->
             KotakFeedInstrumentValidator.feedKey(instrument) in masterEligibleKeys
         }
-        val excludedByMasterCollision = activeAudit.eligible.size - selectedNonIndices.size
-        val cappedScrips = selectedNonIndices.take(MAX_SCRIP_SUBSCRIPTIONS)
-        val excludedBySubscriptionLimit = (selectedNonIndices.size - cappedScrips.size).coerceAtLeast(0) +
-            excludedIndexSubscriptions
+        val masterFallback = masterAudit.eligible.filter { instrument ->
+            KotakFeedInstrumentValidator.feedKey(instrument) !in activeKeyEligible
+                .mapNotNull { KotakFeedInstrumentValidator.feedKey(it) }.toSet()
+        }
+        val eligiblePool = (activeKeyEligible + masterFallback).distinctBy { instrument ->
+            KotakFeedInstrumentValidator.feedKey(instrument)
+                ?: "${instrument.exchange.trim().uppercase()}:${instrument.symbol.trim().uppercase()}"
+        }
+        val cappedScrips = eligiblePool.take(MAX_SCRIP_SUBSCRIPTIONS)
+        val excludedBySubscriptionLimit =
+            (eligiblePool.size - cappedScrips.size).coerceAtLeast(0) + excludedIndexSubscriptions
+
         val selected = (cappedScrips + indices).distinctBy { instrument ->
             val key = KotakFeedInstrumentValidator.feedKey(instrument)
             key ?: "${instrument.exchange.trim().uppercase()}:${instrument.symbol.trim().uppercase()}"
@@ -52,12 +66,12 @@ internal object KotakFeedSelectionPolicy {
         return Result(
             selected = selected,
             activeKeyRows = activeKeyInstruments.size,
-            eligibleNonIndex = selectedNonIndices.size,
+            eligibleNonIndex = masterAudit.eligible.size,
             selectedIndices = indices.size,
             rejectedOrExcluded = activeAudit.inactive + activeAudit.missingToken +
                 activeAudit.malformedToken + activeAudit.unsupportedSegment +
-                activeAudit.duplicateTokenRecords + excludedByMasterCollision +
-                excludedBySubscriptionLimit + (activeKeyInstruments.size - uniqueSymbols.size),
+                activeAudit.duplicateTokenRecords + excludedBySubscriptionLimit +
+                (activeKeyInstruments.size - uniqueSymbols.size),
             masterDuplicateTokenRecords = masterAudit.duplicateTokenRecords,
             excludedBySubscriptionLimit = excludedBySubscriptionLimit
         )
