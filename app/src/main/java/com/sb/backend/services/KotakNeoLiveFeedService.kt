@@ -1021,11 +1021,15 @@ class KotakNeoLiveFeedService(
         now: Long = System.currentTimeMillis(),
         staleAfterMillis: Long = 60_000L
     ): List<InstrumentTickHealthTracker.HealthRow> {
+        val subscribedTokens = client?.trackedSubscriptionSnapshot().orEmpty()
         val selected = (
             instrumentMap.values +
                 requestedInstruments.values +
                 activeInstruments.values
             ).distinctBy { "${it.exchange.trim().uppercase()}|${it.symbol.trim().uppercase()}" }
+            .filter { instrument ->
+                instrumentKey(instrument)?.let { "${it.feedSegment}|${it.token}" in subscribedTokens } == true
+            }
         return instrumentTickHealth.healthReport(selected, now, staleAfterMillis)
     }
 
