@@ -35,6 +35,7 @@ class LiveTokenMonitor(
     private var instruments: List<Instrument> = emptyList()
     private var tickKeys: Set<String> = emptySet()
     private var counts = LiveTokenCounts()
+    private var tokenAudit = TokenAuditSummary()
     private var activeCategory: LiveTokenCategory? = null
     private var statusView: TextView? = null
     private var withTickCountView: TextView? = null
@@ -344,7 +345,8 @@ class LiveTokenMonitor(
         metricsPollJob?.cancel()
         metricsPollJob = scope.launch {
             while (isActive) {
-                applySnapshot()
+                updateMainCounts()
+                renderCategoryDialog()
                 delay(1_000L)
             }
         }
@@ -373,6 +375,7 @@ class LiveTokenMonitor(
                 else -> null
             }
             instruments = loaded
+            tokenAudit = LiveTokenClassifier.auditTokens(loaded)
             applySnapshot()
         }
     }
@@ -396,7 +399,6 @@ class LiveTokenMonitor(
         noLivePriceCountView?.text = counts.noLivePrice.toString()
 
         val error = loadError
-        val tokenAudit = LiveTokenClassifier.auditTokens(instruments)
         val feed = KotakSessionCoordinator.liveFeed()
         val tickMetrics = feed?.liveTickMetrics()
         val persistence = feed?.tickPersistenceMetrics()
