@@ -300,7 +300,7 @@ class KotakNeoWebSocketClient(
                     put("source", "NEOTRADEAPI")
                     put("platform", "Web")
                     put("sdk_version", 1.1)
-                    put("sdk_date", "2026-11-30")
+                    put("sdk_date", java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()))
                     put("conn_req_time", System.currentTimeMillis())
                     put("version", "1.2.3")
                     put("sessionValidation", false)
