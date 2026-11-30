@@ -12,11 +12,14 @@ import android.widget.TextView
 import com.sb.backend.core.BackendManager
 import com.sb.backend.market.MarketDataManager
 import com.sb.backend.market.repo.MarketFeedRepository
+import com.sb.backend.services.KotakSessionCoordinator
 import com.sb.backend.models.Instrument
 import com.sb.ui.theme.AppDesign
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,6 +31,7 @@ class LiveTokenMonitor(
     private var mainDialog: Dialog? = null
     private var categoryDialog: Dialog? = null
     private var monitorJob: Job? = null
+    private var metricsPollJob: Job? = null
     private var instruments: List<Instrument> = emptyList()
     private var tickKeys: Set<String> = emptySet()
     private var counts = LiveTokenCounts()
@@ -337,11 +341,20 @@ class LiveTokenMonitor(
                 applySnapshot()
             }
         }
+        metricsPollJob?.cancel()
+        metricsPollJob = scope.launch {
+            while (isActive) {
+                applySnapshot()
+                delay(1_000L)
+            }
+        }
     }
 
     private fun stopMonitoring() {
         monitorJob?.cancel()
         monitorJob = null
+        metricsPollJob?.cancel()
+        metricsPollJob = null
     }
 
     private fun refreshInstruments() {
@@ -384,6 +397,10 @@ class LiveTokenMonitor(
 
         val error = loadError
         val tokenAudit = LiveTokenClassifier.auditTokens(instruments)
+        val feed = KotakSessionCoordinator.liveFeed()
+        val tickMetrics = feed?.liveTickMetrics()
+        val persistence = feed?.tickPersistenceMetrics()
+        val subscriptionMetrics = feed?.webSocketClient()?.subscriptionMetrics()
         statusView?.text = if (error != null) {
             error
         } else {
@@ -391,7 +408,15 @@ class LiveTokenMonitor(
                 "(${if (counts.total > 0) counts.token * 100 / counts.total else 0}%)  •  " +
                 "token-only: ${counts.tokenOnly}  •  missing token: ${counts.noToken}  •  " +
                 "app active keys: ${subscribedKeys().size} (not Broker ACK)  •  tick keys: ${tickKeys.size}  •  " +
-                "token invalid: ${tokenAudit.invalid}  •  duplicate token records: ${tokenAudit.duplicate}"
+                "token invalid: ${tokenAudit.invalid}  •  duplicate token records: ${tokenAudit.duplicate}  •  " +
+                "WS tracked: ${subscriptionMetrics?.trackedScripSubscriptions ?: 0}  •  " +
+                "send-ok tokens: ${subscriptionMetrics?.successfulTokenSends ?: 0}  •  " +
+                "ACK messages: ${subscriptionMetrics?.acknowledgementMessages ?: 0} (not per-token)  •  " +
+                "parsed/mapped/accepted/rejected/unmapped: " +
+                "${tickMetrics?.parsed ?: 0}/${tickMetrics?.mapped ?: 0}/${tickMetrics?.accepted ?: 0}/" +
+                "${tickMetrics?.rejected ?: 0}/${tickMetrics?.unmapped ?: 0}  •  " +
+                "persisted/drop/fail: ${persistence?.processed ?: 0}/${persistence?.dropped ?: 0}/" +
+                "${persistence?.failed ?: 0}"
         }
     }
 
