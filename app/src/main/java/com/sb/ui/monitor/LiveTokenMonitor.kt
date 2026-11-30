@@ -403,6 +403,7 @@ class LiveTokenMonitor(
         val tickMetrics = feed?.liveTickMetrics()
         val persistence = feed?.tickPersistenceMetrics()
         val subscriptionMetrics = feed?.webSocketClient()?.subscriptionMetrics()
+        val candleDiagnostics = MarketDataManager.candleDiagnostics()
         statusView?.text = if (error != null) {
             error
         } else {
@@ -414,11 +415,16 @@ class LiveTokenMonitor(
                 "WS tracked: ${subscriptionMetrics?.trackedScripSubscriptions ?: 0}  •  " +
                 "send-ok tokens: ${subscriptionMetrics?.successfulTokenSends ?: 0}  •  " +
                 "ACK messages: ${subscriptionMetrics?.acknowledgementMessages ?: 0} (not per-token)  •  " +
+                "frames/parse-error/empty/invalid-LTP: " +
+                "${tickMetrics?.framesReceived ?: 0}/${tickMetrics?.frameParseFailures ?: 0}/" +
+                "${tickMetrics?.emptyDecodedFrames ?: 0}/${tickMetrics?.invalidLtp ?: 0}  •  " +
                 "parsed/mapped/accepted/rejected/unmapped: " +
                 "${tickMetrics?.parsed ?: 0}/${tickMetrics?.mapped ?: 0}/${tickMetrics?.accepted ?: 0}/" +
                 "${tickMetrics?.rejected ?: 0}/${tickMetrics?.unmapped ?: 0}  •  " +
                 "persisted/drop/fail: ${persistence?.processed ?: 0}/${persistence?.dropped ?: 0}/" +
-                "${persistence?.failed ?: 0}"
+                "${persistence?.failed ?: 0}  •  candle accepted/duplicate/invalid: " +
+                "${candleDiagnostics.accepted}/${candleDiagnostics.duplicatesRejected}/" +
+                "${candleDiagnostics.invalidRejected}"
         }
     }
 
