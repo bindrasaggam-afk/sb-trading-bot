@@ -13,6 +13,29 @@ class InstrumentTickHealthTrackerTest {
     )
 
     @Test
+    fun healthReportClassifiesNoTickLiveStaleAndRejected() {
+        val tracker = InstrumentTickHealthTracker()
+        tracker.record(instrument("LIVE", "1"), 95_000L, 10.0, true)
+        tracker.record(instrument("STALE", "2"), 10_000L, 20.0, true)
+        tracker.record(instrument("REJECTED", "3"), 99_000L, 30.0, false)
+
+        val rows = tracker.healthReport(
+            instruments = listOf(
+                instrument("LIVE", "1"),
+                instrument("STALE", "2"),
+                instrument("REJECTED", "3"),
+                instrument("NO_TICK", "4")
+            ),
+            now = 100_000L,
+            staleAfterMillis = 60_000L
+        )
+        assertEquals(InstrumentTickHealthTracker.Status.LIVE, rows.first { it.symbol == "LIVE" }.status)
+        assertEquals(InstrumentTickHealthTracker.Status.STALE, rows.first { it.symbol == "STALE" }.status)
+        assertEquals(InstrumentTickHealthTracker.Status.PIPELINE_REJECTED, rows.first { it.symbol == "REJECTED" }.status)
+        assertEquals(InstrumentTickHealthTracker.Status.NO_TICK, rows.first { it.symbol == "NO_TICK" }.status)
+    }
+
+    @Test
     fun recordsLatestTickByInstrumentAndReportsSortedSnapshot() {
         val tracker = InstrumentTickHealthTracker()
         tracker.record(instrument("A", "1"), 1000L, 10.0, true)
