@@ -51,3 +51,34 @@ class InstrumentTickHealthTrackerTest {
         assertEquals(2, tracker.count())
     }
 }
+
+    @Test
+    fun exactStaleThresholdRemainsLiveAndFutureTimestampAgeIsClamped() {
+        val tracker = InstrumentTickHealthTracker()
+        tracker.record(instrument("BOUNDARY", "5"), 40_000L, 55.0, true)
+        tracker.record(instrument("FUTURE", "6"), 110_000L, 66.0, true)
+
+        val rows = tracker.healthReport(
+            instruments = listOf(instrument("BOUNDARY", "5"), instrument("FUTURE", "6")),
+            now = 100_000L,
+            staleAfterMillis = 60_000L
+        )
+        assertEquals(0L, rows.first { it.symbol == "BOUNDARY" }.ageMillis)
+        assertEquals(InstrumentTickHealthTracker.Status.LIVE, rows.first { it.symbol == "BOUNDARY" }.status)
+        assertEquals(0L, rows.first { it.symbol == "FUTURE" }.ageMillis)
+        assertEquals(InstrumentTickHealthTracker.Status.LIVE, rows.first { it.symbol == "FUTURE" }.status)
+    }
+
+    @Test
+    fun healthReportDeduplicatesInstrumentIdentityIgnoringCaseAndWhitespace() {
+        val tracker = InstrumentTickHealthTracker()
+        val rows = tracker.healthReport(
+            instruments = listOf(
+                instrument("ABC", "10"),
+                instrument(" abc ", "11"),
+                instrument("ABC", "12").copy(exchange = "nse")
+            ),
+            now = 1_000L
+        )
+        assertEquals(2, rows.size)
+    }
