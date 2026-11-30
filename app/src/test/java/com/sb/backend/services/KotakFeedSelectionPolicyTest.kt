@@ -49,6 +49,23 @@ class KotakFeedSelectionPolicyTest {
     }
 
     @Test
+    fun activeKeyIsExcludedWhenTokenCollidesElsewhereInFullMaster() {
+        val selectedKey = instrument("ACTIVE", "777")
+        val master = listOf(
+            selectedKey,
+            instrument("OTHER", "777")
+        )
+        val result = KotakFeedSelectionPolicy.select(
+            activeKeyInstruments = listOf(selectedKey),
+            masterInstruments = master
+        )
+        assertEquals(0, result.eligibleNonIndex)
+        assertEquals(0, result.selected.size)
+        assertEquals(2, result.masterDuplicateTokenRecords)
+        assertEquals(2, result.rejectedOrExcluded)
+    }
+
+    @Test
     fun indicesAreSelectedOnlyWhenActive() {
         val result = KotakFeedSelectionPolicy.select(
             listOf(instrument("IDX", "100", segment = "INDEX", active = false))
