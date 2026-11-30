@@ -4,10 +4,12 @@ on:
   push:
     branches:
       - work/live-tick-a-to-z
+      - work/live-tick-a-to-z-squashed
   pull_request:
     branches:
       - feature/platform-hardening
       - work/live-tick-a-to-z
+      - work/live-tick-a-to-z-squashed
 
 concurrency:
   group: android-ci-${{ github.ref }}
