@@ -64,12 +64,8 @@ class KotakNeoAuthClient {
             }
 
             if (statusCode !in 200..299) {
-                throw Exception(
-                    response.optString(
-                        "message",
-                        "Kotak API HTTP error: $statusCode"
-                    )
-                )
+                // Do not surface raw broker response text: it may contain account/session data.
+                throw Exception("Kotak API request rejected (HTTP $statusCode)")
             }
 
             return response
@@ -106,9 +102,7 @@ class KotakNeoAuthClient {
         )
 
         val data = response.optJSONObject("data")
-            ?: throw Exception(
-                response.optString("message", "TOTP Login failed")
-            )
+            ?: throw Exception("Kotak TOTP response did not contain view-session data")
 
         val token = data.optString("token")
         val sid = data.optString("sid")
@@ -149,9 +143,7 @@ class KotakNeoAuthClient {
         )
 
         val data = response.optJSONObject("data")
-            ?: throw Exception(
-                response.optString("message", "MPIN validation failed")
-            )
+            ?: throw Exception("Kotak MPIN response did not contain trade-session data")
 
         val token = data.optString("token")
         val sid = data.optString("sid")
@@ -162,9 +154,9 @@ class KotakNeoAuthClient {
             throw Exception("Trade session incomplete")
         }
 
-        if (feedUrl.isBlank()) {
-            throw Exception("Trade login successful, but feedUrl was not returned. WebSocket cannot connect yet.")
-        } else {
+        // feedUrl is optional in the trade-login payload. SecureStore derives the
+        // broker feed endpoint from baseUrl when this field is absent.
+        if (feedUrl.isNotBlank()) {
             feedUrl = when {
                 feedUrl.startsWith("https://", ignoreCase = true) ->
                     "wss://" + feedUrl.substring(8)

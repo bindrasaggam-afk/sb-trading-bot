@@ -218,6 +218,17 @@ class KotakNeoSecureStore(context: Context) {
         }
 
         editor.apply()
+
+        // SharedPreferences.apply() updates the in-process view immediately.
+        // Verify that the encrypted session can be read back before reporting login success.
+        check(getTradeToken() == token) { "Trade session token could not be verified after save" }
+        check(getTradeSid() == sid) { "Trade session SID could not be verified after save" }
+        check(getTradeBaseUrl() == baseUrl) { "Trade session base URL could not be verified after save" }
+        if (feedUrl.isNotBlank()) {
+            check(decryptSafely("trade_feed_url") == feedUrl) {
+                "Trade feed URL could not be verified after save"
+            }
+        }
     }
 
     fun getTradeToken(): String =
