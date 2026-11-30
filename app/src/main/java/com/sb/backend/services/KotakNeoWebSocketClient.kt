@@ -577,7 +577,7 @@ class KotakNeoWebSocketClient(
                 subscribeBatchSendCount.incrementAndGet()
 
                 val payload = JSONObject().apply {
-                    put("event", "subscribeDepth")
+                    put("event", "subscribeScrips")
                     put("inputtoken", batch.joinToString(","))
                     put("ack_symbol", true)
                 }
@@ -609,7 +609,7 @@ class KotakNeoWebSocketClient(
             .forEach { batch ->
 
                 val payload = JSONObject().apply {
-                    put("event", "unsubscribeDepth")
+                    put("event", "unsubscribeScrips")
                     put("inputtoken", batch.joinToString(","))
                     put("ack_symbol", true)
                 }
