@@ -661,7 +661,7 @@ class KotakNeoWebSocketClient(
             indexSubscriptions.toList()
         }
 
-        scripSnapshot.chunked(MAX_SUBSCRIPTION_BATCH)
+        KotakSubscriptionBatchPlanner.batches(scripSnapshot)
             .forEach { batch ->
 
                 val payload = JSONObject().apply {
@@ -677,7 +677,7 @@ class KotakNeoWebSocketClient(
                 }
             }
 
-        indexSnapshot.chunked(MAX_SUBSCRIPTION_BATCH)
+        KotakSubscriptionBatchPlanner.batches(indexSnapshot)
             .forEach { batch ->
 
                 val payload = JSONObject().apply {
