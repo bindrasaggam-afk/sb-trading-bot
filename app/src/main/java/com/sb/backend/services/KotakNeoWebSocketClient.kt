@@ -744,7 +744,7 @@ class KotakNeoWebSocketClient(
         if (!authenticated.get()) return
 
         indices.distinct()
-            .chunked(MAX_SUBSCRIPTION_BATCH)
+            .chunked(KotakSubscriptionBatchPlanner.MAX_BATCH_SIZE)
             .forEach { batch ->
 
                 val payload = JSONObject().apply {
