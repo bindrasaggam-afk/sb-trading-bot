@@ -370,7 +370,10 @@ class LiveTokenMonitor(
         monitorJob?.cancel()
         monitorJob = scope.launch {
             MarketFeedRepository.observeTicks().collect { ticks ->
-                tickKeys = ticks.keys.toSet()
+                val now = System.currentTimeMillis()
+                tickKeys = ticks.filterValues { tick ->
+                    tick.receivedAt > 0L && (now - tick.receivedAt).coerceAtLeast(0L) <= LIVE_TICK_FRESHNESS_MS
+                }.keys.toSet()
                 applySnapshot()
             }
         }
