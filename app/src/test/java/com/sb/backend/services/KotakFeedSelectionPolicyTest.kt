@@ -94,6 +94,34 @@ class KotakFeedSelectionPolicyTest {
     }
 
     @Test
+    fun rotatesMasterFallbackBatchWithoutDroppingPriorityActiveKeys() {
+        val activeKeys = listOf(instrument("PRIORITY1", "1"), instrument("PRIORITY2", "2"))
+        val master = (1..10_000).map { instrument("M$it", (100_000 + it).toString()) } + activeKeys
+        val first = KotakFeedSelectionPolicy.select(activeKeys, master, rotationOffset = 0)
+        val second = KotakFeedSelectionPolicy.select(activeKeys, master, rotationOffset = first.nextRotationOffset)
+        assertEquals(KotakFeedSelectionPolicy.MAX_SCRIP_SUBSCRIPTIONS, first.selected.size)
+        assertEquals(KotakFeedSelectionPolicy.MAX_SCRIP_SUBSCRIPTIONS, second.selected.size)
+        assertEquals("PRIORITY1", first.selected.first().symbol)
+        assertEquals("PRIORITY2", first.selected[1].symbol)
+        val firstFallback = first.selected.drop(activeKeys.size).map { it.symbol }.toSet()
+        val secondFallback = second.selected.drop(activeKeys.size).map { it.symbol }.toSet()
+        assertTrue(firstFallback.intersect(secondFallback).isEmpty())
+        assertEquals(first.nextRotationOffset, second.rotationOffsetUsed)
+        assertEquals(9_998, first.rotationPoolSize)
+    }
+
+    @Test
+    fun rotatesActiveKeyPoolWhenItAloneExceedsSubscriptionBudget() {
+        val activeKeys = (1..10_000).map { instrument("A$it", it.toString()) }
+        val master = activeKeys
+        val first = KotakFeedSelectionPolicy.select(activeKeys, master, 0)
+        val second = KotakFeedSelectionPolicy.select(activeKeys, master, first.nextRotationOffset)
+        assertEquals(KotakFeedSelectionPolicy.MAX_SCRIP_SUBSCRIPTIONS, first.selected.size)
+        assertEquals(KotakFeedSelectionPolicy.MAX_SCRIP_SUBSCRIPTIONS, second.selected.size)
+        assertTrue(first.selected.map { it.symbol }.toSet().intersect(second.selected.map { it.symbol }.toSet()).isEmpty())
+    }
+
+    @Test
     fun capsIndexTokensAtReservedFourSlots() {
         val indices = (1..6).map { instrument("IDX$it", it.toString(), segment = "INDEX") }
         val result = KotakFeedSelectionPolicy.select(indices, indices)
