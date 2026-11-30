@@ -328,16 +328,17 @@ object KotakSessionCoordinator {
     private fun activeInstrumentsForFeed(): List<Instrument> {
         return try {
             val repository = BackendManager.instruments()
-            val activeKeyRows = MarketDataManager.activeKeys().mapNotNull { key ->
+            val activeKeys = MarketDataManager.activeKeys()
+            val activeKeyRows = activeKeys.mapNotNull { key ->
                 repository.findBySymbol(key.symbol, key.exchange)
             }
+            val missingMasterRows = activeKeys.size - activeKeyRows.size
             val selection = KotakFeedSelectionPolicy.select(activeKeyRows)
             feedSelectionSummary =
-                "Feed selection: Active Keys rows=${selection.activeKeyRows}, " +
-                    "eligible non-index=${selection.eligibleNonIndex}, " +
-                    "indices=${selection.selectedIndices}, " +
-                    "excluded/rejected=${selection.rejectedOrExcluded} " +
-                    "(selection policy; not broker ACK)"
+                "Feed selection: Active Keys=${activeKeys.size}, master matched=${selection.activeKeyRows}, " +
+                    "missing master rows=${missingMasterRows}, eligible non-index=${selection.eligibleNonIndex}, " +
+                    "indices=${selection.selectedIndices}, excluded/rejected=${selection.rejectedOrExcluded} " +
+                    "(policy selection; not Broker ACK)"
             selection.selected
         } catch (e: Exception) {
             feedSelectionSummary = "Feed selection failed: ${e.message ?: "unknown"}"
