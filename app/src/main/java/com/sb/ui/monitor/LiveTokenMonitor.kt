@@ -421,6 +421,8 @@ class LiveTokenMonitor(
                 "${tickMetrics?.excludedIndices ?: 0}/${tickMetrics?.excludedMissingToken ?: 0}/" +
                 "${tickMetrics?.excludedMalformedToken ?: 0}/${tickMetrics?.excludedUnsupportedSegment ?: 0}/" +
                 "${tickMetrics?.excludedDuplicateToken ?: 0}  •  " +
+                "instruments with ticks/latest age: ${tickMetrics?.instrumentsWithTicks ?: 0}/" +
+                "${if ((tickMetrics?.latestInstrumentTickAt ?: 0L) > 0L) ((System.currentTimeMillis() - (tickMetrics?.latestInstrumentTickAt ?: 0L)).coerceAtLeast(0L) / 1000L).toString() + "s" else "none"}  •  " +
                 "frames/parse-error/empty/invalid-LTP: " +
                 "${tickMetrics?.framesReceived ?: 0}/${tickMetrics?.frameParseFailures ?: 0}/" +
                 "${tickMetrics?.emptyDecodedFrames ?: 0}/${tickMetrics?.invalidLtp ?: 0}  •  " +
