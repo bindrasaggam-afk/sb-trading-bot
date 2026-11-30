@@ -426,6 +426,13 @@ class LiveTokenMonitor(
         }
     }
 
+    private fun refreshTickFreshness() {
+        val now = System.currentTimeMillis()
+        tickKeys = MarketFeedRepository.observeTicks().value.filterValues { tick ->
+            tick.receivedAt > 0L && (now - tick.receivedAt).coerceAtLeast(0L) <= LIVE_TICK_FRESHNESS_MS
+        }.keys.toSet()
+    }
+
     private fun applySnapshot() {
         counts = LiveTokenClassifier.counts(instruments, tickKeys)
         updateMainCounts()
