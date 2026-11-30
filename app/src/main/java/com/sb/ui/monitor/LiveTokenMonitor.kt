@@ -30,6 +30,9 @@ class LiveTokenMonitor(
 ) {
     private var mainDialog: Dialog? = null
     private var categoryDialog: Dialog? = null
+    private var tickHealthDialog: Dialog? = null
+    private var tickHealthList: ListView? = null
+    private var lastHealthRows: List<String>? = null
     private var monitorJob: Job? = null
     private var metricsPollJob: Job? = null
     private var instruments: List<Instrument> = emptyList()
@@ -61,6 +64,10 @@ class LiveTokenMonitor(
         stopMonitoring()
         categoryDialog?.dismiss()
         categoryDialog = null
+        tickHealthDialog?.dismiss()
+        tickHealthDialog = null
+        tickHealthList = null
+        lastHealthRows = null
         activeCategory = null
         categoryCountView = null
         categoryListView = null
@@ -96,7 +103,13 @@ class LiveTokenMonitor(
             setPadding(dp(10), dp(4), dp(2), dp(8))
             setOnClickListener { dismiss() }
         }
+        val healthButton = AppDesign.text(context, "Tick Health", 12f, AppDesign.accent, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setOnClickListener { showTickHealthDialog() }
+        }
         header.addView(title)
+        header.addView(healthButton)
         header.addView(close)
         root.addView(header)
 
@@ -347,6 +360,7 @@ class LiveTokenMonitor(
             while (isActive) {
                 updateMainCounts()
                 renderCategoryDialog()
+                renderTickHealthDialog()
                 delay(1_000L)
             }
         }
@@ -357,6 +371,10 @@ class LiveTokenMonitor(
         monitorJob = null
         metricsPollJob?.cancel()
         metricsPollJob = null
+        tickHealthDialog?.dismiss()
+        tickHealthDialog = null
+        tickHealthList = null
+        lastHealthRows = null
     }
 
     private fun refreshInstruments() {
@@ -474,6 +492,61 @@ class LiveTokenMonitor(
             android.R.layout.simple_list_item_1,
             rows
         )
+    }
+
+    private fun showTickHealthDialog() {
+        tickHealthDialog?.dismiss()
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(AppDesign.background)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val title = AppDesign.text(context, "Per-Instrument Tick Health", 17f, AppDesign.textPrimary, true)
+        root.addView(title)
+        val list = ListView(context).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            divider = android.graphics.drawable.ColorDrawable(AppDesign.divider)
+            dividerHeight = 1
+        }
+        tickHealthList = list
+        root.addView(list, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        val close = AppDesign.text(context, "Close", 13f, AppDesign.accent, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(4))
+            setOnClickListener { tickHealthDialog?.dismiss() }
+        }
+        root.addView(close)
+        val dialog = Dialog(context)
+        dialog.setContentView(root)
+        dialog.setOnDismissListener {
+            if (tickHealthDialog == dialog) {
+                tickHealthDialog = null
+                tickHealthList = null
+                lastHealthRows = null
+            }
+        }
+        tickHealthDialog = dialog
+        showDialog(dialog, 0.94f, 0.82f)
+        renderTickHealthDialog()
+    }
+
+    private fun renderTickHealthDialog() {
+        val list = tickHealthList ?: return
+        val feed = KotakSessionCoordinator.liveFeed()
+        val snapshots = feed?.instrumentTickHealthSnapshot().orEmpty()
+        val now = System.currentTimeMillis()
+        val rows = snapshots.map { tick ->
+            val ageSeconds = ((now - tick.lastReceivedAt).coerceAtLeast(0L) / 1000L)
+            val status = if (tick.acceptedByCandlePipeline) "accepted by market pipeline" else "market pipeline rejected"
+            "${tick.exchange}:${tick.symbol} • token ${tick.token} • LTP ${String.format(Locale.US, "%.2f", tick.lastPrice)} • ${ageSeconds}s ago • ${status}"
+        }.ifEmpty {
+            listOf("No mapped instrument ticks received in this session.")
+        }
+        if (lastHealthRows == rows) return
+        lastHealthRows = rows
+        list.adapter = ArrayAdapter(context, android.R.layout.simple_list_item_1, rows)
     }
 
     private fun showDialog(dialog: Dialog, widthRatio: Float, heightRatio: Float) {
