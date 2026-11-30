@@ -13,6 +13,8 @@ import com.sb.backend.core.BackendManager
 import com.sb.backend.market.MarketDataManager
 import com.sb.backend.market.repo.MarketFeedRepository
 import com.sb.backend.services.KotakSessionCoordinator
+import com.sb.backend.services.MarketRuntimeService
+import com.sb.signals.services.SignalsPlatform
 import com.sb.backend.models.Instrument
 import com.sb.ui.theme.AppDesign
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +35,10 @@ class LiveTokenMonitor(
     private var tickHealthDialog: Dialog? = null
     private var tickHealthList: ListView? = null
     private var lastHealthRows: List<String>? = null
+    private var integrationDialog: Dialog? = null
+    private var integrationList: ListView? = null
+    private var integrationRows: List<String>? = null
+    private var integrationPollJob: Job? = null
     private var monitorJob: Job? = null
     private var metricsPollJob: Job? = null
     private var instruments: List<Instrument> = emptyList()
@@ -66,6 +72,12 @@ class LiveTokenMonitor(
         categoryDialog = null
         tickHealthDialog?.dismiss()
         tickHealthDialog = null
+        integrationDialog?.dismiss()
+        integrationDialog = null
+        integrationList = null
+        integrationRows = null
+        integrationPollJob?.cancel()
+        integrationPollJob = null
         tickHealthList = null
         lastHealthRows = null
         activeCategory = null
@@ -108,8 +120,14 @@ class LiveTokenMonitor(
             setPadding(dp(8), dp(4), dp(8), dp(4))
             setOnClickListener { showTickHealthDialog() }
         }
+        val integrationButton = AppDesign.text(context, "Integration", 12f, AppDesign.accent, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setOnClickListener { showIntegrationDialog() }
+        }
         header.addView(title)
         header.addView(healthButton)
+        header.addView(integrationButton)
         header.addView(close)
         root.addView(header)
 
@@ -375,6 +393,12 @@ class LiveTokenMonitor(
         tickHealthDialog = null
         tickHealthList = null
         lastHealthRows = null
+        integrationPollJob?.cancel()
+        integrationPollJob = null
+        integrationDialog?.dismiss()
+        integrationDialog = null
+        integrationList = null
+        integrationRows = null
     }
 
     private fun refreshInstruments() {
@@ -547,6 +571,115 @@ class LiveTokenMonitor(
         if (lastHealthRows == rows) return
         lastHealthRows = rows
         list.adapter = ArrayAdapter(context, android.R.layout.simple_list_item_1, rows)
+    }
+
+    private fun showIntegrationDialog() {
+        integrationDialog?.dismiss()
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(AppDesign.background)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val title = AppDesign.text(context, "SB Live Integration Health", 17f, AppDesign.textPrimary, true)
+        root.addView(title)
+        val list = ListView(context).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            divider = android.graphics.drawable.ColorDrawable(AppDesign.divider)
+            dividerHeight = 1
+        }
+        integrationList = list
+        root.addView(list, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        val close = AppDesign.text(context, "Close", 13f, AppDesign.accent, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(4))
+            setOnClickListener { integrationDialog?.dismiss() }
+        }
+        root.addView(close)
+        val dialog = Dialog(context)
+        dialog.setContentView(root)
+        dialog.setOnDismissListener {
+            if (integrationDialog == dialog) {
+                integrationDialog = null
+                integrationList = null
+                integrationRows = null
+                integrationPollJob?.cancel()
+                integrationPollJob = null
+            }
+        }
+        integrationDialog = dialog
+        showDialog(dialog, 0.94f, 0.82f)
+        renderIntegrationDialog()
+        integrationPollJob?.cancel()
+        integrationPollJob = scope.launch {
+            while (isActive && integrationDialog === dialog) {
+                renderIntegrationDialog()
+                delay(2_000L)
+            }
+        }
+    }
+
+    private fun renderIntegrationDialog() {
+        val list = integrationList ?: return
+        scope.launch {
+            val rows = withContext(Dispatchers.IO) {
+                val feed = KotakSessionCoordinator.liveFeed()
+                val tickMetrics = feed?.liveTickMetrics()
+                val runtime = MarketRuntimeService.status.value
+                val signalLastRun = try {
+                    SignalsPlatform.repository(context).getLastRun()
+                } catch (_: Exception) {
+                    null
+                }
+                val signalOpenCount = try {
+                    SignalsPlatform.repository(context).getOpenSignals().size
+                } catch (_: Exception) {
+                    null
+                }
+                val paperRepository = try {
+                    BackendManager.paper()
+                } catch (_: Exception) {
+                    null
+                }
+                val paperOpen = try {
+                    paperRepository?.getOpenOrders()?.size
+                } catch (_: Exception) {
+                    null
+                }
+                val paperPending = try {
+                    paperRepository?.getPendingOrders()?.size
+                } catch (_: Exception) {
+                    null
+                }
+                val paperPositions = try {
+                    paperRepository?.getPositions(true)?.size
+                } catch (_: Exception) {
+                    null
+                }
+                val account = try {
+                    paperRepository?.getAccount()
+                } catch (_: Exception) {
+                    null
+                }
+                listOf(
+                    "Feed connected: ${KotakSessionCoordinator.isFeedConnected()} • authenticated: ${KotakSessionCoordinator.isFeedAuthenticated()}",
+                    "Active Keys: ${subscribedKeys().size} • instruments with mapped ticks: ${tickMetrics?.instrumentsWithTicks ?: 0}",
+                    "Market Runtime: ${runtime.state} • tracked instruments: ${runtime.trackedInstruments} • processed ticks: ${runtime.processedTicks}",
+                    "Candle persistence: saved ${runtime.savedCandles} • failed ${runtime.failedWrites} • queue ${runtime.queueDepth} • mode ${runtime.persistenceMode}",
+                    "Signals service initialized: ${SignalsPlatform.analysisService() != null}",
+                    "Signals last run: ${signalLastRun?.finishedAt?.let { java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it)) } ?: "not available"} • generated ${signalLastRun?.signalsGenerated ?: "—"} • errors ${signalLastRun?.errors ?: "—"}",
+                    "Open Research Signals: ${signalOpenCount ?: "unavailable"}",
+                    "Paper Trading: open orders ${paperOpen ?: "unavailable"} • pending ${paperPending ?: "unavailable"} • positions ${paperPositions ?: "unavailable"}",
+                    "Paper account available balance: ${account?.availableBalance?.let { String.format(Locale.US, "%.2f", it) } ?: "unavailable"}",
+                    "Research → Paper forwarding runs inside Signals analysis; no live broker orders are enabled by this monitor."
+                )
+            }
+            if (integrationDialog == null || integrationList == null) return@launch
+            if (integrationRows == rows) return@launch
+            integrationRows = rows
+            list.adapter = ArrayAdapter(context, android.R.layout.simple_list_item_1, rows)
+        }
     }
 
     private fun showDialog(dialog: Dialog, widthRatio: Float, heightRatio: Float) {
