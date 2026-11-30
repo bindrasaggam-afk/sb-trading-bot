@@ -102,9 +102,7 @@ class KotakNeoAuthClient {
         )
 
         val data = response.optJSONObject("data")
-            ?: throw Exception(
-                response.optString("message", "TOTP Login failed")
-            )
+            ?: throw Exception("Kotak TOTP response did not contain view-session data")
 
         val token = data.optString("token")
         val sid = data.optString("sid")
@@ -145,9 +143,7 @@ class KotakNeoAuthClient {
         )
 
         val data = response.optJSONObject("data")
-            ?: throw Exception(
-                response.optString("message", "MPIN validation failed")
-            )
+            ?: throw Exception("Kotak MPIN response did not contain trade-session data")
 
         val token = data.optString("token")
         val sid = data.optString("sid")
