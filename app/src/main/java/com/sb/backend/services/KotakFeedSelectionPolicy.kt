@@ -18,12 +18,16 @@ internal object KotakFeedSelectionPolicy {
         val selectedIndices: Int,
         val rejectedOrExcluded: Int,
         val masterDuplicateTokenRecords: Int,
-        val excludedBySubscriptionLimit: Int = 0
+        val excludedBySubscriptionLimit: Int = 0,
+        val rotationOffsetUsed: Int = 0,
+        val nextRotationOffset: Int = 0,
+        val rotationPoolSize: Int = 0
     )
 
     fun select(
         activeKeyInstruments: List<Instrument>,
-        masterInstruments: List<Instrument> = activeKeyInstruments
+        masterInstruments: List<Instrument> = activeKeyInstruments,
+        rotationOffset: Int = 0
     ): Result {
         val uniqueSymbols = activeKeyInstruments.distinctBy {
             "${it.exchange.trim().uppercase()}:${it.symbol.trim().uppercase()}"
@@ -48,19 +52,36 @@ internal object KotakFeedSelectionPolicy {
             KotakFeedInstrumentValidator.feedKey(instrument) in masterEligibleKeys
         }
         val excludedByMasterCollision = (activeAudit.eligible.size - activeKeyEligible.size).coerceAtLeast(0)
-        val selectedActiveKeys = activeKeyEligible.mapNotNull {
-            KotakFeedInstrumentValidator.feedKey(it)
-        }.toSet()
-        val masterFallback = masterAudit.eligible.filter { instrument ->
-            KotakFeedInstrumentValidator.feedKey(instrument) !in selectedActiveKeys
+        val activeKeysExceedBudget = activeKeyEligible.size > MAX_SCRIP_SUBSCRIPTIONS
+        val rotationPool = if (activeKeysExceedBudget) {
+            activeKeyEligible
+        } else {
+            val selectedActiveKeys = activeKeyEligible.mapNotNull {
+                KotakFeedInstrumentValidator.feedKey(it)
+            }.toSet()
+            masterAudit.eligible.filter { instrument ->
+                KotakFeedInstrumentValidator.feedKey(instrument) !in selectedActiveKeys
+            }
         }
-        val eligiblePool = (activeKeyEligible + masterFallback).distinctBy { instrument ->
-            KotakFeedInstrumentValidator.feedKey(instrument)
-                ?: "${instrument.exchange.trim().uppercase()}:${instrument.symbol.trim().uppercase()}"
+        val fixedActiveKeys = if (activeKeysExceedBudget) emptyList() else activeKeyEligible
+        val slots = (MAX_SCRIP_SUBSCRIPTIONS - fixedActiveKeys.size).coerceAtLeast(0)
+        val rotationOffsetUsed = if (rotationPool.isEmpty()) 0 else rotationOffset.mod(rotationPool.size)
+        val rotatedPool = if (rotationOffsetUsed == 0 || rotationPool.isEmpty()) {
+            rotationPool
+        } else {
+            rotationPool.drop(rotationOffsetUsed) + rotationPool.take(rotationOffsetUsed)
         }
-        val cappedScrips = eligiblePool.take(MAX_SCRIP_SUBSCRIPTIONS)
+        val rotatingSelected = rotatedPool.take(
+            if (activeKeysExceedBudget) MAX_SCRIP_SUBSCRIPTIONS else slots
+        )
+        val cappedScrips = (fixedActiveKeys + rotatingSelected).take(MAX_SCRIP_SUBSCRIPTIONS)
+        val nextRotationOffset = if (rotationPool.isEmpty() || rotatingSelected.isEmpty()) {
+            rotationOffsetUsed
+        } else {
+            (rotationOffsetUsed + rotatingSelected.size) % rotationPool.size
+        }
         val excludedBySubscriptionLimit =
-            (eligiblePool.size - cappedScrips.size).coerceAtLeast(0) + excludedIndexSubscriptions
+            (masterAudit.eligible.size - cappedScrips.size).coerceAtLeast(0) + excludedIndexSubscriptions
 
         val selected = (cappedScrips + indices).distinctBy { instrument ->
             val key = KotakFeedInstrumentValidator.feedKey(instrument)
@@ -76,7 +97,10 @@ internal object KotakFeedSelectionPolicy {
                 activeAudit.duplicateTokenRecords + excludedByMasterCollision +
                 excludedBySubscriptionLimit + (activeKeyInstruments.size - uniqueSymbols.size),
             masterDuplicateTokenRecords = masterAudit.duplicateTokenRecords,
-            excludedBySubscriptionLimit = excludedBySubscriptionLimit
+            excludedBySubscriptionLimit = excludedBySubscriptionLimit,
+            rotationOffsetUsed = rotationOffsetUsed,
+            nextRotationOffset = nextRotationOffset,
+            rotationPoolSize = rotationPool.size
         )
     }
 }
