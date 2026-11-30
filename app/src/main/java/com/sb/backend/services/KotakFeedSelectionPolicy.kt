@@ -33,7 +33,7 @@ internal object KotakFeedSelectionPolicy {
             activeKeyRows = activeKeyInstruments.size,
             eligibleNonIndex = audit.eligible.size,
             selectedIndices = indices.size,
-            rejectedOrExcluded = audit.rejected + (activeKeyInstruments.size - uniqueSymbols.size)
+            rejectedOrExcluded = audit.inactive + audit.missingToken + audit.malformedToken +\n                audit.unsupportedSegment + audit.duplicateTokenRecords +\n                (activeKeyInstruments.size - uniqueSymbols.size)
         )
     }
 }
