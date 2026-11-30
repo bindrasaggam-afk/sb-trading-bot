@@ -17,7 +17,7 @@ internal object KotakSubscriptionBatchPlanner {
         requested: List<String>,
         limit: Int
     ): PrioritySelection {
-        require(limit > 0)
+        require(limit >= 0)
         val selected = current.filter { it.isNotBlank() }.map { it.trim() }.distinct().toMutableList()
         val evicted = mutableListOf<String>()
         val rejected = mutableListOf<String>()
