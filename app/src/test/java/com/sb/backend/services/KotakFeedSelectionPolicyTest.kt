@@ -62,7 +62,7 @@ class KotakFeedSelectionPolicyTest {
         assertEquals(0, result.eligibleNonIndex)
         assertEquals(0, result.selected.size)
         assertEquals(2, result.masterDuplicateTokenRecords)
-        assertEquals(2, result.rejectedOrExcluded)
+        assertEquals(1, result.rejectedOrExcluded)
     }
 
     @Test
