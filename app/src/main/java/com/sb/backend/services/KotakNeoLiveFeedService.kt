@@ -30,6 +30,13 @@ class KotakNeoLiveFeedService(
 
     private val parser = KotakNeoBinaryParser()
 
+    private val receivedFrameCount = AtomicLong(0L)
+    private val emptyDecodedFrameCount = AtomicLong(0L)
+    private val frameParseFailureCount = AtomicLong(0L)
+    private val invalidLtpCount = AtomicLong(0L)
+    private val instrumentTickHealth = InstrumentTickHealthTracker()
+    private val FRESH_TICK_WINDOW_MS = 60_000L
+
     // Counts parsed market ticks; accepted/rejected are pipeline outcomes.
     private val parsedTickCount = AtomicLong(0L)
     private val mappedTickCount = AtomicLong(0L)
@@ -42,7 +49,20 @@ class KotakNeoLiveFeedService(
         val mapped: Long,
         val accepted: Long,
         val rejected: Long,
-        val unmapped: Long
+        val unmapped: Long,
+        val framesReceived: Long = 0L,
+        val emptyDecodedFrames: Long = 0L,
+        val frameParseFailures: Long = 0L,
+        val invalidLtp: Long = 0L,
+        val instrumentsWithTicks: Int = 0,
+        val latestInstrumentTickAt: Long = 0L,
+        val eligibleInstruments: Int = 0,
+        val excludedInactive: Int = 0,
+        val excludedIndices: Int = 0,
+        val excludedMissingToken: Int = 0,
+        val excludedMalformedToken: Int = 0,
+        val excludedUnsupportedSegment: Int = 0,
+        val excludedDuplicateToken: Int = 0
     )
 
     private data class TickPersistenceEvent(
@@ -105,33 +125,23 @@ class KotakNeoLiveFeedService(
     )
 
     private fun instrumentKey(instrument: Instrument): FeedKey? {
-        if (!instrument.isActive) return null
-        if (instrument.segment.trim().equals("INDEX", ignoreCase = true)) {
-            return null
-        }
-
-        val token = instrument.token
-            ?.trim()
-            ?.toLongOrNull()
-            ?: return null
-
-        if (token <= 0L) return null
-
-        return FeedKey(
-            feedSegment = feedSegment(instrument),
-            token = token
-        )
+        val key = KotakFeedInstrumentValidator.feedKey(instrument) ?: return null
+        val parts = key.split("|", limit = 2)
+        if (parts.size != 2) return null
+        val token = parts[1].toLongOrNull()?.takeIf { it > 0L } ?: return null
+        return FeedKey(parts[0], token)
     }
 
-    private val instrumentMap: Map<FeedKey, Instrument> =
-        instruments.mapNotNull { instrument ->
-            val key = try {
+    @Volatile
+    private var feedEligibilityAudit =
+        KotakFeedInstrumentValidator.audit(instruments)
+
+    private val instrumentMap =
+        java.util.concurrent.ConcurrentHashMap<FeedKey, Instrument>().apply {
+            feedEligibilityAudit.eligible.mapNotNull { instrument ->
                 instrumentKey(instrument)?.let { it to instrument }
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-            key
-        }.toMap()
+            }.forEach { (key, instrument) -> put(key, instrument) }
+        }
 
     /**
      * Instruments subscribed after the initial 3000-row snapshot.
@@ -179,6 +189,10 @@ class KotakNeoLiveFeedService(
             onAuthenticated = {
                 subscribeAll()
                 startQuoteRetryWorker()
+            },
+            onExchangeDividers = { values ->
+                parser.setDividers(values)
+                onStatus("Kotak native_batch price dividers loaded: ${values.size} exchanges")
             }
         )
 
@@ -186,8 +200,9 @@ class KotakNeoLiveFeedService(
         client = ws
 
         onStatus(
-            "Kotak WebSocket connecting. " +
-                "Valid active instruments: ${instrumentMap.size}"
+            "Kotak WebSocket connecting. Eligible instruments: ${instrumentMap.size}; " +
+                "excluded inactive/index/missing/malformed/unsupported/duplicate: " +
+                "${feedEligibilityAudit.rejected}"
         )
 
         ws.connect()
@@ -267,6 +282,64 @@ class KotakNeoLiveFeedService(
         )
     }
 
+    /**
+     * Replaces the rotating Master-fill batch while preserving on-demand chart
+     * requests. Unsubscribe old scrip tokens before adding new ones so the
+     * 3000-token broker budget is never exceeded during rotation.
+     */
+    @Synchronized
+    fun rotateSubscriptions(newInstruments: List<Instrument>) {
+        val ws = client
+        if (ws == null || !ws.isAuthenticated()) return
+
+        val nextAudit = KotakFeedInstrumentValidator.audit(newInstruments)
+        val nextMasterMap = nextAudit.eligible.mapNotNull { instrument ->
+            instrumentKey(instrument)?.let { it to instrument }
+        }.toMap()
+
+        val chartRequests = requestedInstruments.entries
+            .map { it.key to it.value }
+            .filter { (key, _) -> key !in nextMasterMap.keys }
+            .take(KotakSubscriptionBatchPlanner.MAX_SCRIP_SUBSCRIPTIONS)
+            .toMap()
+
+        val availableScripSlots = (KotakSubscriptionBatchPlanner.MAX_SCRIP_SUBSCRIPTIONS -
+            chartRequests.size).coerceAtLeast(0)
+        val selectedMasterMap = nextMasterMap.entries
+            .take(availableScripSlots)
+            .associate { it.key to it.value }
+        val finalMap = selectedMasterMap + chartRequests
+
+        val currentlyTrackedTokens = ws.trackedSubscriptionSnapshot()
+        val currentScripTokens = (instrumentMap.keys + requestedInstruments.keys + activeInstruments.keys)
+            .map { "${it.feedSegment}|${it.token}" }
+            .filter { it in currentlyTrackedTokens }
+            .toSet()
+        val desiredTokens = finalMap.keys.map { "${it.feedSegment}|${it.token}" }.toSet()
+        val toUnsubscribe = currentScripTokens - desiredTokens
+        val toSubscribe = desiredTokens - currentlyTrackedTokens
+
+        if (toUnsubscribe.isNotEmpty()) {
+            ws.unsubscribe(toUnsubscribe.toList())
+        }
+
+        instrumentMap.clear()
+        instrumentMap.putAll(finalMap)
+        activeInstruments.clear()
+        activeInstruments.putAll(finalMap)
+        feedEligibilityAudit = KotakFeedInstrumentValidator.audit(finalMap.values.toList())
+
+        if (toSubscribe.isNotEmpty()) {
+            ws.subscribe(toSubscribe.toList())
+        }
+
+        onStatus(
+            "Feed rotation applied: selected ${finalMap.size} scrips; " +
+                "unsubscribed ${toUnsubscribe.size}; new requests ${toSubscribe.size}; " +
+                "preserved chart requests ${chartRequests.size}"
+        )
+    }
+
     @Synchronized
     fun subscribeInstrument(instrument: Instrument) {
         val ws = client
@@ -294,13 +367,30 @@ class KotakNeoLiveFeedService(
             "Instrument inactive or token missing/invalid: ${instrument.symbol}"
         }
 
+        val feedToken = "${key.feedSegment}|${key.token}"
         requestedInstruments[key] = instrument
         activeInstruments[key] = instrument
-        ws.subscribe(
-            listOf("${key.feedSegment}|${key.token}")
-        )
+        val evictedTokens = ws.subscribePriority(listOf(feedToken))
+        evictedTokens.forEach { rawToken ->
+            val parts = rawToken.split("|", limit = 2)
+            if (parts.size == 2) {
+                val evictedKey = FeedKey(
+                    feedSegment = parts[0],
+                    token = parts[1].toLongOrNull() ?: return@forEach
+                )
+                requestedInstruments.remove(evictedKey)
+                activeInstruments.remove(evictedKey)
+            }
+        }
 
-        onStatus("Subscription requested: ${instrument.symbol}")
+        val accepted = feedToken in ws.trackedSubscriptionSnapshot()
+        onStatus(
+            when {
+                !accepted -> "Priority chart subscription rejected by feed budget: ${instrument.symbol}"
+                evictedTokens.isEmpty() -> "Priority chart subscription requested: ${instrument.symbol}"
+                else -> "Priority chart subscription requested: ${instrument.symbol}; evicted ${evictedTokens.size} lower-priority token(s)"
+            }
+        )
     }
 
     @Synchronized
@@ -547,12 +637,15 @@ class KotakNeoLiveFeedService(
     }
 
     private fun processFrame(frame: ByteArray) {
+        receivedFrameCount.incrementAndGet()
         val ticks = try {
             parser.parseFrame(frame)
         } catch (e: Exception) {
+            frameParseFailureCount.incrementAndGet()
             onStatus("Kotak binary parse error: ${e.message}")
             return
         }
+        if (ticks.isEmpty()) emptyDecodedFrameCount.incrementAndGet()
 
         ticks.forEach { tick ->
             if (tick.messageCode != 105) parsedTickCount.incrementAndGet()
@@ -570,6 +663,7 @@ class KotakNeoLiveFeedService(
 
             val symbol: String
             val exchange: String
+            var resolvedInstrument: Instrument? = null
 
             if (tick.isIndex) {
                 symbol = indexSymbol(tick.symbol)
@@ -608,6 +702,7 @@ class KotakNeoLiveFeedService(
                         return@forEach
                     }
 
+                resolvedInstrument = instrument
                 symbol = instrument.symbol
                 exchange = instrument.exchange
             }
@@ -615,6 +710,7 @@ class KotakNeoLiveFeedService(
             mappedTickCount.incrementAndGet()
 
             if (tick.ltp <= 0.0 || !tick.ltp.isFinite()) {
+                invalidLtpCount.incrementAndGet()
                 rejectedTickCount.incrementAndGet()
                 enqueueTickPersistence(
                     tick = null,
@@ -715,6 +811,9 @@ class KotakNeoLiveFeedService(
                     rejectedTickCount.incrementAndGet()
                 }
                 outcomeCounted = true
+                resolvedInstrument?.let { instrument ->
+                    instrumentTickHealth.record(instrument, received, tick.ltp, tickResult.accepted)
+                }
                 LiveQuoteCache.updateIfAccepted(quote, tickResult.accepted)
 
                 if (MarketDataManager.currentConnection() !=
@@ -957,13 +1056,53 @@ class KotakNeoLiveFeedService(
 
     fun webSocketClient(): KotakNeoWebSocketClient? = client
 
-    fun liveTickMetrics(): LiveTickMetrics = LiveTickMetrics(
-        parsed = parsedTickCount.get(),
-        mapped = mappedTickCount.get(),
-        accepted = acceptedTickCount.get(),
-        rejected = rejectedTickCount.get(),
-        unmapped = unmappedTickCount.get()
-    )
+    fun liveTickMetrics(): LiveTickMetrics {
+        val snapshots = instrumentTickHealth.snapshot()
+        val now = System.currentTimeMillis()
+        val freshCount = snapshots.count { snapshot ->
+            snapshot.lastReceivedAt > 0L &&
+                (now - snapshot.lastReceivedAt).coerceAtLeast(0L) <= FRESH_TICK_WINDOW_MS
+        }
+        return LiveTickMetrics(
+            parsed = parsedTickCount.get(),
+            mapped = mappedTickCount.get(),
+            accepted = acceptedTickCount.get(),
+            rejected = rejectedTickCount.get(),
+            unmapped = unmappedTickCount.get(),
+            framesReceived = receivedFrameCount.get(),
+            emptyDecodedFrames = emptyDecodedFrameCount.get(),
+            frameParseFailures = frameParseFailureCount.get(),
+            invalidLtp = invalidLtpCount.get(),
+            instrumentsWithTicks = freshCount,
+            latestInstrumentTickAt = instrumentTickHealth.latestReceivedAt(),
+            eligibleInstruments = instrumentMap.size,
+            excludedInactive = feedEligibilityAudit.inactive,
+            excludedIndices = feedEligibilityAudit.indices,
+            excludedMissingToken = feedEligibilityAudit.missingToken,
+            excludedMalformedToken = feedEligibilityAudit.malformedToken,
+            excludedUnsupportedSegment = feedEligibilityAudit.unsupportedSegment,
+            excludedDuplicateToken = feedEligibilityAudit.duplicateTokenRecords
+        )
+    }
+
+    internal fun instrumentTickHealthSnapshot(): List<InstrumentTickHealthTracker.Snapshot> =
+        instrumentTickHealth.snapshot()
+
+    internal fun instrumentTickHealthReport(
+        now: Long = System.currentTimeMillis(),
+        staleAfterMillis: Long = 60_000L
+    ): List<InstrumentTickHealthTracker.HealthRow> {
+        val subscribedTokens = client?.trackedSubscriptionSnapshot().orEmpty()
+        val selected = (
+            instrumentMap.values +
+                requestedInstruments.values +
+                activeInstruments.values
+            ).distinctBy { "${it.exchange.trim().uppercase()}|${it.symbol.trim().uppercase()}" }
+            .filter { instrument ->
+                instrumentKey(instrument)?.let { "${it.feedSegment}|${it.token}" in subscribedTokens } == true
+            }
+        return instrumentTickHealth.healthReport(selected, now, staleAfterMillis)
+    }
 
     fun tickPersistenceMetrics(): TickPersistenceMetrics {
         return TickPersistenceMetrics(

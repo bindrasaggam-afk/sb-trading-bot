@@ -9,6 +9,42 @@ import org.junit.Test
 class KotakNeoBinaryParserTest {
 
     @Test
+    fun customExchangeDividerOverridesDefaultPriceScaling() {
+        val parser = KotakNeoBinaryParser()
+        parser.setDividers(mapOf(5 to 1_000.0))
+        val packet = miniPacket(
+            exchangeId = 5,
+            ltpRaw = 12_345_000,
+            closeRaw = 12_340_000,
+            changeRaw = 5_000
+        )
+
+        val tick = parser.parsePacket(packet)
+
+        assertNotNull(tick)
+        assertEquals(12_345.0, tick!!.ltp, 0.0001)
+        assertEquals(12_340.0, tick.close, 0.0001)
+        assertEquals(5.0, tick.change, 0.0001)
+    }
+
+    @Test
+    fun customDividerRejectsNonPositiveOrNonFiniteValuesAndUsesDefault() {
+        val parser = KotakNeoBinaryParser()
+        parser.setDividers(mapOf(5 to 0.0, 6 to Double.NaN, 9 to Double.POSITIVE_INFINITY))
+        val packet = miniPacket(
+            exchangeId = 5,
+            ltpRaw = 12_345_00,
+            closeRaw = 12_340_00,
+            changeRaw = 5_00
+        )
+
+        val tick = parser.parsePacket(packet)
+
+        assertNotNull(tick)
+        assertEquals(12_345.0, tick!!.ltp, 0.0001)
+    }
+
+    @Test
     fun miniPacketScalesPreviousClose() {
         val packet = miniPacket(
             exchangeId = 1,

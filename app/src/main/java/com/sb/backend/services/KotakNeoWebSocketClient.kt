@@ -13,6 +13,7 @@ import org.json.JSONObject
 import java.net.URI
 import java.util.Collections
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicBoolean
 
 class KotakNeoWebSocketClient(
@@ -21,12 +22,14 @@ class KotakNeoWebSocketClient(
     private val feedUrl: String,
     private val onStatus: (String) -> Unit,
     private val onBinaryFrame: (ByteArray) -> Unit,
-    private val onAuthenticated: () -> Unit
+    private val onAuthenticated: () -> Unit,
+    private val onExchangeDividers: (Map<Int, Double>) -> Unit = {}
 ) {
 
     companion object {
         private const val MAX_RECONNECT_DELAY = 30_000L
-        private const val MAX_SUBSCRIPTION_BATCH = 3000
+        private const val MAX_TOTAL_SUBSCRIPTIONS = 3_000
+        private const val RESERVED_INDEX_SUBSCRIPTIONS = 4
         private const val NORMAL_CLOSE_CODE = 1000
         private val RESERVED_CLOSE_CODES = setOf(1004, 1005, 1006, 1015)
 
@@ -67,10 +70,79 @@ class KotakNeoWebSocketClient(
     }
 
     private val subscriptions =
-        Collections.synchronizedSet(mutableSetOf<String>())
+        Collections.synchronizedSet(linkedSetOf<String>())
+
+    private val subscribeTokenAttempts = AtomicLong(0L)
+    private val successfulTokenSendCount = AtomicLong(0L)
+    private val subscribeBatchSendCount = AtomicLong(0L)
+    private val subscribeSendFailureCount = AtomicLong(0L)
+    private val subscriptionAckMessageCount = AtomicLong(0L)
+    private val subscriptionLimitRejectedCount = AtomicLong(0L)
+    private val rejectedAckMessageCount = AtomicLong(0L)
+    private val priorityEvictionCount = AtomicLong(0L)
+    private val acknowledgedSubscriptions = Collections.synchronizedSet(mutableSetOf<String>())
+    private val rejectedAcknowledgedSubscriptions = Collections.synchronizedSet(mutableSetOf<String>())
+
+    data class SubscriptionMetrics(
+        val trackedScripSubscriptions: Int,
+        val trackedIndexSubscriptions: Int,
+        val tokenSendAttempts: Long,
+        val successfulTokenSends: Long,
+        val batchesSent: Long,
+        val sendFailures: Long,
+        val acknowledgementMessages: Long,
+        val acknowledgedTokens: Int,
+        val rejectedAcknowledgedTokens: Int,
+        val pendingAcknowledgementTokens: Int,
+        val limitRejectedTokens: Long,
+        val rejectedAcknowledgementMessages: Long,
+        val priorityEvictions: Long
+    )
+
+    fun subscriptionMetrics(): SubscriptionMetrics {
+        val tracked = synchronized(subscriptions) { subscriptions.toSet() } +
+            synchronized(indexSubscriptions) { indexSubscriptions.toSet() }
+        val acknowledged = synchronized(acknowledgedSubscriptions) { acknowledgedSubscriptions.toSet() }
+        val rejected = synchronized(rejectedAcknowledgedSubscriptions) { rejectedAcknowledgedSubscriptions.toSet() }
+        val acceptedCount = acknowledged.intersect(tracked).size
+        val rejectedCount = rejected.intersect(tracked).size
+        return SubscriptionMetrics(
+            trackedScripSubscriptions = subscriptions.size,
+            trackedIndexSubscriptions = indexSubscriptions.size,
+            tokenSendAttempts = subscribeTokenAttempts.get(),
+            successfulTokenSends = successfulTokenSendCount.get(),
+            batchesSent = subscribeBatchSendCount.get(),
+            sendFailures = subscribeSendFailureCount.get(),
+            acknowledgementMessages = subscriptionAckMessageCount.get(),
+            acknowledgedTokens = acceptedCount,
+            rejectedAcknowledgedTokens = rejectedCount,
+            pendingAcknowledgementTokens = (tracked.size - acceptedCount - rejectedCount).coerceAtLeast(0),
+            limitRejectedTokens = subscriptionLimitRejectedCount.get(),
+            rejectedAcknowledgementMessages = rejectedAckMessageCount.get(),
+            priorityEvictions = priorityEvictionCount.get()
+        )
+    }
 
     private val indexSubscriptions =
         Collections.synchronizedSet(mutableSetOf<String>())
+
+    private fun applyExchangeDividers(json: JSONObject) {
+        val exchanges = json.optJSONObject("exchanges") ?: return
+        val exchangeIds = mapOf(
+            "none" to 0, "nse_cm" to 1, "nse_fo" to 2, "cde_fo" to 3,
+            "nse_com" to 4, "bse_cm" to 5, "bse_fo" to 6, "bse_cd" to 7,
+            "bse_co" to 8, "mcx_fo" to 9, "ncd_co" to 10
+        )
+        val values = mutableMapOf<Int, Double>()
+        val keys = exchanges.keys()
+        while (keys.hasNext()) {
+            val name = keys.next()
+            val id = exchangeIds[name.lowercase()] ?: continue
+            val divider = exchanges.optJSONObject(name)?.optDouble("divider", 0.0) ?: 0.0
+            if (divider.isFinite() && divider > 0.0) values[id] = divider
+        }
+        if (values.isNotEmpty()) onExchangeDividers(values)
+    }
 
     private fun status(message: String) {
         mainHandler.post {
@@ -226,8 +298,12 @@ class KotakNeoWebSocketClient(
                     put("auth", sid)
                     put("format", "native_batch")
                     put("source", "NEOTRADEAPI")
+                    put("platform", "Web")
                     put("sdk_version", 1.1)
-                    put("sdk_date", "2026-10-30")
+                    put("sdk_date", java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()))
+                    put("conn_req_time", System.currentTimeMillis())
+                    put("version", "1.2.3")
+                    put("sessionValidation", false)
                 }
 
                 val sent = webSocket.send(auth.toString())
@@ -332,6 +408,18 @@ class KotakNeoWebSocketClient(
                 1117 -> {
                     if (socket !== webSocket) return
 
+                    val responseFormat = json.optString("format", "native_batch")
+                    if (responseFormat == "native_fallback") {
+                        authenticated.set(false)
+                        manuallyClosed.set(true)
+                        status("ERROR | Kotak server downgraded feed to native_fallback; unsupported protocol")
+                        mainHandler.removeCallbacks(reconnectRunnable)
+                        webSocket.close(1008, "Unsupported native_fallback format")
+                        return
+                    }
+                    applyExchangeDividers(json)
+                    acknowledgedSubscriptions.clear()
+                    rejectedAcknowledgedSubscriptions.clear()
                     authenticated.set(true)
                     reconnectAttempts = 0
 
@@ -374,14 +462,30 @@ class KotakNeoWebSocketClient(
                 }
 
                 1119 -> {
+                    applyExchangeDividers(json)
                     status(
                         "Kotak WebSocket connection response received"
                     )
                 }
 
                 1109 -> {
+                    subscriptionAckMessageCount.incrementAndGet()
+                    val errorCode = json.optInt("error_code", 0)
+                    val data = json.optJSONObject("data")
+                    val ackKeys = data?.keys()?.asSequence()?.toList().orEmpty()
+                    if (errorCode == 0 && ackKeys.isNotEmpty()) {
+                        acknowledgedSubscriptions.addAll(ackKeys)
+                        rejectedAcknowledgedSubscriptions.removeAll(ackKeys.toSet())
+                    } else if (errorCode != 0) {
+                        rejectedAckMessageCount.incrementAndGet()
+                        if (ackKeys.isNotEmpty()) {
+                            rejectedAcknowledgedSubscriptions.addAll(ackKeys)
+                            acknowledgedSubscriptions.removeAll(ackKeys.toSet())
+                        }
+                    }
                     status(
-                        "Kotak subscription acknowledgement received"
+                        "Kotak subscription ACK: message=$errorCode, tokens=${ackKeys.size}, " +
+                            "accepted-keys=${if (errorCode == 0) ackKeys.size else 0}"
                     )
                 }
 
@@ -407,22 +511,56 @@ class KotakNeoWebSocketClient(
     // Format: nse_cm|2885
     // -------------------------------------------------
 
+    fun trackedSubscriptionSnapshot(): Set<String> =
+        synchronized(subscriptions) { subscriptions.toSet() } +
+            synchronized(indexSubscriptions) { indexSubscriptions.toSet() }
+
+    @Synchronized
+    fun subscribePriority(tokens: List<String>): List<String> {
+        if (shutdown.get()) return emptyList()
+        val requested = tokens.filter { it.isNotBlank() }.map { it.trim() }.distinct()
+        val current = synchronized(subscriptions) { subscriptions.toList() }
+        val currentIndices = synchronized(indexSubscriptions) { indexSubscriptions.size }
+        val limit = MAX_TOTAL_SUBSCRIPTIONS - maxOf(RESERVED_INDEX_SUBSCRIPTIONS, currentIndices)
+        val plan = KotakSubscriptionBatchPlanner.prioritySelection(current, requested, limit)
+        if (plan.evicted.isNotEmpty()) {
+            priorityEvictionCount.addAndGet(plan.evicted.size.toLong())
+            unsubscribe(plan.evicted)
+            status("Priority feed request evicted ${plan.evicted.size} lower-priority scrip subscription(s)")
+        }
+        val added = plan.selected.filterNot { it in current }
+        if (added.isNotEmpty()) subscribe(added)
+        if (plan.rejected.isNotEmpty()) {
+            subscriptionLimitRejectedCount.addAndGet(plan.rejected.size.toLong())
+            status("WARNING | Priority subscription still over limit; rejected ${plan.rejected.size} token(s)")
+        }
+        return plan.evicted
+    }
+
     @Synchronized
     fun subscribe(tokens: List<String>) {
 
         if (shutdown.get()) return
 
         val newTokens = mutableListOf<String>()
-
-        tokens.asSequence()
-            .filter { it.isNotBlank() }
-            .map { it.trim() }
-            .distinct()
-            .forEach { token ->
-                if (subscriptions.add(token)) {
-                    newTokens.add(token)
-                }
+        val requested = tokens.filter { it.isNotBlank() }.map { it.trim() }.distinct()
+        var rejectedNewTokens = 0
+        val currentIndices = synchronized(indexSubscriptions) { indexSubscriptions.size }
+        val scripLimit = MAX_TOTAL_SUBSCRIPTIONS - maxOf(RESERVED_INDEX_SUBSCRIPTIONS, currentIndices)
+        val currentScrips = synchronized(subscriptions) { subscriptions.size }
+        val available = (scripLimit - currentScrips).coerceAtLeast(0)
+        requested.forEach { token ->
+            if (subscriptions.contains(token)) return@forEach
+            if (newTokens.size >= available) {
+                subscriptionLimitRejectedCount.incrementAndGet()
+                rejectedNewTokens++
+                return@forEach
             }
+            if (subscriptions.add(token)) newTokens.add(token)
+        }
+        if (rejectedNewTokens > 0) {
+            status("WARNING | Subscription cap: rejected $rejectedNewTokens new scrip tokens; limit=$MAX_TOTAL_SUBSCRIPTIONS total (indices reserved)")
+        }
 
         if (
             authenticated.get() &&
@@ -462,17 +600,26 @@ class KotakNeoWebSocketClient(
 
         if (!authenticated.get()) return
 
-        tokens.distinct()
-            .chunked(MAX_SUBSCRIPTION_BATCH)
+        KotakSubscriptionBatchPlanner.batches(tokens)
             .forEach { batch ->
+                subscribeTokenAttempts.addAndGet(batch.size.toLong())
+                subscribeBatchSendCount.incrementAndGet()
 
                 val payload = JSONObject().apply {
-                    put("event", "subscribeDepth")
+                    put("event", "subscribeScrips")
                     put("inputtoken", batch.joinToString(","))
                     put("ack_symbol", true)
                 }
 
-                if (!activeSocket.send(payload.toString())) {
+                val sent = try {
+                    activeSocket.send(payload.toString())
+                } catch (e: Exception) {
+                    false
+                }
+                if (sent) {
+                    successfulTokenSendCount.addAndGet(batch.size.toLong())
+                } else {
+                    subscribeSendFailureCount.incrementAndGet()
                     status(
                         "ERROR | Scrip subscription send failed"
                     )
@@ -487,12 +634,11 @@ class KotakNeoWebSocketClient(
 
         if (!authenticated.get()) return
 
-        tokens.distinct()
-            .chunked(MAX_SUBSCRIPTION_BATCH)
+        KotakSubscriptionBatchPlanner.batches(tokens)
             .forEach { batch ->
 
                 val payload = JSONObject().apply {
-                    put("event", "unsubscribeDepth")
+                    put("event", "unsubscribeScrips")
                     put("inputtoken", batch.joinToString(","))
                     put("ack_symbol", true)
                 }
@@ -516,16 +662,23 @@ class KotakNeoWebSocketClient(
         if (shutdown.get()) return
 
         val newIndices = mutableListOf<String>()
-
-        indices.asSequence()
-            .filter { it.isNotBlank() }
-            .map { it.trim() }
-            .distinct()
-            .forEach { index ->
-                if (indexSubscriptions.add(index)) {
-                    newIndices.add(index)
-                }
+        val requested = indices.filter { it.isNotBlank() }.map { it.trim() }.distinct()
+        var rejectedNewIndices = 0
+        val currentScrips = synchronized(subscriptions) { subscriptions.size }
+        val currentIndices = synchronized(indexSubscriptions) { indexSubscriptions.size }
+        val available = (MAX_TOTAL_SUBSCRIPTIONS - currentScrips - currentIndices).coerceAtLeast(0)
+        requested.forEach { index ->
+            if (indexSubscriptions.contains(index)) return@forEach
+            if (newIndices.size >= available) {
+                subscriptionLimitRejectedCount.incrementAndGet()
+                rejectedNewIndices++
+                return@forEach
             }
+            if (indexSubscriptions.add(index)) newIndices.add(index)
+        }
+        if (rejectedNewIndices > 0) {
+            status("WARNING | Subscription cap: rejected $rejectedNewIndices index tokens; limit=$MAX_TOTAL_SUBSCRIPTIONS total")
+        }
 
         if (
             authenticated.get() &&
@@ -565,9 +718,9 @@ class KotakNeoWebSocketClient(
 
         if (!authenticated.get()) return
 
-        indices.distinct()
-            .chunked(MAX_SUBSCRIPTION_BATCH)
+        KotakSubscriptionBatchPlanner.batches(indices)
             .forEach { batch ->
+                subscribeBatchSendCount.incrementAndGet()
 
                 val payload = JSONObject().apply {
                     put("event", "subscribeIndices")
@@ -575,6 +728,7 @@ class KotakNeoWebSocketClient(
                 }
 
                 if (!activeSocket.send(payload.toString())) {
+                    subscribeSendFailureCount.incrementAndGet()
                     status(
                         "ERROR | Index subscription send failed"
                     )
@@ -629,23 +783,28 @@ class KotakNeoWebSocketClient(
             indexSubscriptions.toList()
         }
 
-        scripSnapshot.chunked(MAX_SUBSCRIPTION_BATCH)
+        KotakSubscriptionBatchPlanner.batches(scripSnapshot)
             .forEach { batch ->
 
                 val payload = JSONObject().apply {
-                    put("event", "subscribeDepth")
+                    put("event", "subscribeScrips")
                     put("inputtoken", batch.joinToString(","))
                     put("ack_symbol", true)
                 }
 
-                if (!webSocket.send(payload.toString())) {
+                subscribeTokenAttempts.addAndGet(batch.size.toLong())
+                subscribeBatchSendCount.incrementAndGet()
+                if (webSocket.send(payload.toString())) {
+                    successfulTokenSendCount.addAndGet(batch.size.toLong())
+                } else {
+                    subscribeSendFailureCount.incrementAndGet()
                     status(
                         "ERROR | Restoring scrip subscriptions failed"
                     )
                 }
             }
 
-        indexSnapshot.chunked(MAX_SUBSCRIPTION_BATCH)
+        KotakSubscriptionBatchPlanner.batches(indexSnapshot)
             .forEach { batch ->
 
                 val payload = JSONObject().apply {
@@ -653,7 +812,9 @@ class KotakNeoWebSocketClient(
                     put("inputtoken", batch.joinToString(","))
                 }
 
+                subscribeBatchSendCount.incrementAndGet()
                 if (!webSocket.send(payload.toString())) {
+                    subscribeSendFailureCount.incrementAndGet()
                     status(
                         "ERROR | Restoring index subscriptions failed"
                     )

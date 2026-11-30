@@ -2,6 +2,7 @@ package com.sb.ui.monitor
 
 import com.sb.backend.market.model.InstrumentKey
 import com.sb.backend.models.Instrument
+import com.sb.backend.services.KotakFeedInstrumentValidator
 
 enum class LiveTokenCategory(val label: String) {
     TOKEN_WITH_TICK("Token with Live Tick"),
@@ -67,7 +68,73 @@ data class LiveTokenEntry(
         }
 }
 
+data class TokenAuditSummary(
+    val missing: Int = 0,
+    val invalidFormat: Int = 0,
+    val nonPositive: Int = 0,
+    val duplicate: Int = 0,
+    val valid: Int = 0
+) {
+    val invalid: Int get() = invalidFormat + nonPositive
+}
+
+/**
+ * Master-level token sanity audit. Duplicate scope is exchange-segment metadata
+ * (explicit Kotak exchangeSegment when available, otherwise exchange + segment +
+ * instrument type); this is a local collision check, not broker validation.
+ */
 object LiveTokenClassifier {
+
+    fun auditTokens(instruments: List<Instrument>): TokenAuditSummary {
+        val normalizedTokens = instruments.map { instrument ->
+            instrument.token?.trim().orEmpty()
+        }
+        val duplicateKeys = instruments.indices
+            .mapNotNull { index ->
+                val instrument = instruments[index]
+                val token = normalizedTokens[index].toLongOrNull()
+                    ?.takeIf { it > 0L } ?: return@mapNotNull null
+                val resolvedFeedKey = KotakFeedInstrumentValidator.feedKey(instrument)
+                val duplicateScope = resolvedFeedKey
+                    ?: listOf(
+                        instrument.exchange,
+                        instrument.exchangeSegment,
+                        instrument.segment,
+                        instrument.instrumentType
+                    ).joinToString("|").trim().uppercase() + "|$token"
+                duplicateScope
+            }
+            .groupingBy { it }
+            .eachCount()
+            .filterValues { it > 1 }
+            .keys
+
+        var missing = 0
+        var invalidFormat = 0
+        var nonPositive = 0
+        var duplicate = 0
+        var valid = 0
+
+        instruments.forEach { instrument ->
+            val raw = instrument.token?.trim().orEmpty()
+            when {
+                raw.isEmpty() -> missing++
+                raw.toLongOrNull() == null -> invalidFormat++
+                raw.toLongOrNull()!! <= 0L -> nonPositive++
+                else -> {
+                    val key = KotakFeedInstrumentValidator.feedKey(instrument)
+                        ?: listOf(
+                            instrument.exchange,
+                            instrument.exchangeSegment,
+                            instrument.segment,
+                            instrument.instrumentType
+                        ).joinToString("|").trim().uppercase() + "|${raw.toLong()}"
+                    if (key in duplicateKeys) duplicate++ else valid++
+                }
+            }
+        }
+        return TokenAuditSummary(missing, invalidFormat, nonPositive, duplicate, valid)
+    }
 
     fun counts(
         instruments: List<Instrument>,
