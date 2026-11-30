@@ -8,6 +8,7 @@ import com.sb.backend.models.Instrument
  * the complete active Master, not merely the currently selected subset.
  */
 internal object KotakFeedSelectionPolicy {
+    const val MAX_SCRIP_SUBSCRIPTIONS = 2_996
 
     data class Result(
         val selected: List<Instrument>,
@@ -15,7 +16,8 @@ internal object KotakFeedSelectionPolicy {
         val eligibleNonIndex: Int,
         val selectedIndices: Int,
         val rejectedOrExcluded: Int,
-        val masterDuplicateTokenRecords: Int
+        val masterDuplicateTokenRecords: Int,
+        val excludedBySubscriptionLimit: Int = 0
     )
 
     fun select(
@@ -37,7 +39,9 @@ internal object KotakFeedSelectionPolicy {
             KotakFeedInstrumentValidator.feedKey(instrument) in masterEligibleKeys
         }
         val excludedByMasterCollision = activeAudit.eligible.size - selectedNonIndices.size
-        val selected = (selectedNonIndices + indices).distinctBy { instrument ->
+        val cappedScrips = selectedNonIndices.take(MAX_SCRIP_SUBSCRIPTIONS)
+        val excludedBySubscriptionLimit = (selectedNonIndices.size - cappedScrips.size).coerceAtLeast(0)
+        val selected = (cappedScrips + indices).distinctBy { instrument ->
             val key = KotakFeedInstrumentValidator.feedKey(instrument)
             key ?: "${instrument.exchange.trim().uppercase()}:${instrument.symbol.trim().uppercase()}"
         }
@@ -49,8 +53,9 @@ internal object KotakFeedSelectionPolicy {
             rejectedOrExcluded = activeAudit.inactive + activeAudit.missingToken +
                 activeAudit.malformedToken + activeAudit.unsupportedSegment +
                 activeAudit.duplicateTokenRecords + excludedByMasterCollision +
-                (activeKeyInstruments.size - uniqueSymbols.size),
-            masterDuplicateTokenRecords = masterAudit.duplicateTokenRecords
+                excludedBySubscriptionLimit + (activeKeyInstruments.size - uniqueSymbols.size),
+            masterDuplicateTokenRecords = masterAudit.duplicateTokenRecords,
+            excludedBySubscriptionLimit = excludedBySubscriptionLimit
         )
     }
 }
