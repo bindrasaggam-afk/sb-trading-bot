@@ -559,14 +559,19 @@ class LiveTokenMonitor(
     private fun renderTickHealthDialog() {
         val list = tickHealthList ?: return
         val feed = KotakSessionCoordinator.liveFeed()
-        val snapshots = feed?.instrumentTickHealthSnapshot().orEmpty()
-        val now = System.currentTimeMillis()
-        val rows = snapshots.map { tick ->
-            val ageSeconds = ((now - tick.lastReceivedAt).coerceAtLeast(0L) / 1000L)
-            val status = if (tick.acceptedByCandlePipeline) "accepted by market pipeline" else "market pipeline rejected"
-            "${tick.exchange}:${tick.symbol} • token ${tick.token} • LTP ${String.format(Locale.US, "%.2f", tick.lastPrice)} • ${ageSeconds}s ago • ${status}"
+        val healthRows = feed?.instrumentTickHealthReport().orEmpty()
+        val counts = healthRows.groupingBy { it.status }.eachCount()
+        val summary = "Eligible tracked: ${healthRows.size} • LIVE: ${counts[com.sb.backend.services.InstrumentTickHealthTracker.Status.LIVE] ?: 0} • " +
+            "STALE: ${counts[com.sb.backend.services.InstrumentTickHealthTracker.Status.STALE] ?: 0} • " +
+            "NO TICK: ${counts[com.sb.backend.services.InstrumentTickHealthTracker.Status.NO_TICK] ?: 0} • " +
+            "PIPELINE REJECTED: ${counts[com.sb.backend.services.InstrumentTickHealthTracker.Status.PIPELINE_REJECTED] ?: 0}"
+        val rows = listOf(summary) + healthRows.map { row ->
+            val ageSeconds = row.ageMillis?.let { it / 1000L } ?: -1L
+            val ageText = if (ageSeconds >= 0L) "${ageSeconds}s ago" else "no tick yet"
+            val priceText = row.lastPrice?.let { String.format(Locale.US, "%.2f", it) } ?: "—"
+            "${row.status} • ${row.exchange}:${row.symbol} • token ${row.token} • LTP ${priceText} • ${ageText}"
         }.ifEmpty {
-            listOf("No mapped instrument ticks received in this session.")
+            listOf(summary, "No eligible instruments currently selected for the feed.")
         }
         if (lastHealthRows == rows) return
         lastHealthRows = rows
