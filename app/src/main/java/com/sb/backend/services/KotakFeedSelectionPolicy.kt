@@ -9,6 +9,7 @@ import com.sb.backend.models.Instrument
  */
 internal object KotakFeedSelectionPolicy {
     const val MAX_SCRIP_SUBSCRIPTIONS = 2_996
+    const val MAX_INDEX_SUBSCRIPTIONS = 4
 
     data class Result(
         val selected: List<Instrument>,
@@ -27,9 +28,11 @@ internal object KotakFeedSelectionPolicy {
         val uniqueSymbols = activeKeyInstruments.distinctBy {
             "${it.exchange.trim().uppercase()}:${it.symbol.trim().uppercase()}"
         }
-        val indices = uniqueSymbols.filter {
+        val indexCandidates = uniqueSymbols.filter {
             it.isActive && it.segment.trim().equals("INDEX", ignoreCase = true)
         }
+        val indices = indexCandidates.take(MAX_INDEX_SUBSCRIPTIONS)
+        val excludedIndexSubscriptions = (indexCandidates.size - indices.size).coerceAtLeast(0)
         val activeAudit = KotakFeedInstrumentValidator.audit(uniqueSymbols)
         val masterAudit = KotakFeedInstrumentValidator.audit(masterInstruments)
         val masterEligibleKeys = masterAudit.eligible.mapNotNull {
@@ -40,7 +43,8 @@ internal object KotakFeedSelectionPolicy {
         }
         val excludedByMasterCollision = activeAudit.eligible.size - selectedNonIndices.size
         val cappedScrips = selectedNonIndices.take(MAX_SCRIP_SUBSCRIPTIONS)
-        val excludedBySubscriptionLimit = (selectedNonIndices.size - cappedScrips.size).coerceAtLeast(0)
+        val excludedBySubscriptionLimit = (selectedNonIndices.size - cappedScrips.size).coerceAtLeast(0) +
+            excludedIndexSubscriptions
         val selected = (cappedScrips + indices).distinctBy { instrument ->
             val key = KotakFeedInstrumentValidator.feedKey(instrument)
             key ?: "${instrument.exchange.trim().uppercase()}:${instrument.symbol.trim().uppercase()}"
