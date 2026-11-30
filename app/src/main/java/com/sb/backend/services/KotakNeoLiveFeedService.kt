@@ -35,6 +35,7 @@ class KotakNeoLiveFeedService(
     private val frameParseFailureCount = AtomicLong(0L)
     private val invalidLtpCount = AtomicLong(0L)
     private val instrumentTickHealth = InstrumentTickHealthTracker()
+    private val FRESH_TICK_WINDOW_MS = 60_000L
 
     // Counts parsed market ticks; accepted/rejected are pipeline outcomes.
     private val parsedTickCount = AtomicLong(0L)
