@@ -25,6 +25,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 class LiveTokenMonitor(
     private val context: Context,
@@ -376,7 +377,7 @@ class LiveTokenMonitor(
                 val now = System.currentTimeMillis()
                 tickKeys = ticks.filterValues { tick ->
                     tick.receivedAt > 0L && (now - tick.receivedAt).coerceAtLeast(0L) <= LIVE_TICK_FRESHNESS_MS
-                }.keys.map { it.key() }.toSet()
+                }.keys.toSet()
                 applySnapshot()
             }
         }
