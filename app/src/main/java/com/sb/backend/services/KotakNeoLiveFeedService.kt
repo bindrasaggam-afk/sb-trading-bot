@@ -305,13 +305,29 @@ class KotakNeoLiveFeedService(
             "Instrument inactive or token missing/invalid: ${instrument.symbol}"
         }
 
+        val feedToken = "${key.feedSegment}|${key.token}"
         requestedInstruments[key] = instrument
         activeInstruments[key] = instrument
-        ws.subscribe(
-            listOf("${key.feedSegment}|${key.token}")
-        )
+        val evictedTokens = ws.subscribePriority(listOf(feedToken))
+        evictedTokens.forEach { rawToken ->
+            val parts = rawToken.split("|", limit = 2)
+            if (parts.size == 2) {
+                val evictedKey = FeedKey(
+                    feedSegment = parts[0],
+                    token = parts[1].toLongOrNull() ?: return@forEach
+                )
+                requestedInstruments.remove(evictedKey)
+                activeInstruments.remove(evictedKey)
+            }
+        }
 
-        onStatus("Subscription requested: ${instrument.symbol}")
+        onStatus(
+            if (evictedTokens.isEmpty()) {
+                "Priority chart subscription requested: ${instrument.symbol}"
+            } else {
+                "Priority chart subscription requested: ${instrument.symbol}; evicted ${evictedTokens.size} lower-priority token(s)"
+            }
+        )
     }
 
     @Synchronized
